@@ -6,7 +6,12 @@ import unittest
 import unittest.mock
 
 try:
-    from scripts.bench_math500 import _extract_answer, _extract_boxed, _grade_answer
+    from scripts.bench_math500 import (
+        _extract_answer,
+        _extract_boxed,
+        _grade_answer,
+        _grade_strict,
+    )
     from scripts.bench_math500 import main as bench_main
     from scripts.bench_math500 import run_math500
     from scripts.lib.harness import LegArgs, Tally
@@ -93,7 +98,7 @@ class GradeTest(unittest.TestCase):
         # Neither side parses as math; the fallback string compare decides.
         self.assertTrue(_grade_answer("the set of all primes", "THE SET OF ALL PRIMES"))
         self.assertFalse(
-            _grade_answer("Infinite Set of Primes", "Infinite Set of Primes."))
+            _grade_strict("Infinite Set of Primes", "Infinite Set of Primes."))
 
     def test_empty_sides_fail(self):
         self.assertFalse(_grade_answer("42", ""))
@@ -103,7 +108,8 @@ class GradeTest(unittest.TestCase):
         """(a+5)(b+2) parses as a call on an Add, which sympy raises on from simplify as a
         ValueError. The handler caught SympifyError only, so the exception escaped a leg
         that had already answered 102 of 500 items."""
-        self.assertFalse(_grade_answer("(a+5)(b+2)", "ab+5b+2a+10"))
+        self.assertFalse(_grade_strict("(a+5)(b+2)", "ab+5b+2a+10"))
+        self.assertFalse(_grade_strict("42", "(a+5)(b+2)"))
         self.assertFalse(_grade_answer("42", "(a+5)(b+2)"))
 
     def test_the_same_unreadable_gold_still_matches_on_identical_text(self):
@@ -112,11 +118,69 @@ class GradeTest(unittest.TestCase):
     def test_latex_and_implicit_multiplication_are_not_expanded(self):
         """Known limitation, pinned so it cannot drift silently: sympify does not read
         LaTeX, and 2x parses as one symbol named "2x". Both sides then fall through to the
-        string compare. Widening this changes what the leg scores, so it is a suite
-        version decision, not a grader fix."""
-        self.assertFalse(_grade_answer(r"\frac{1}{2}", "0.5"))
-        self.assertFalse(_grade_answer("2x+2", "2(x+1)"))
+        string compare. This pins the strict reader only. The tolerant reader, which
+        _grade_answer tries next, reads both (see TolerantGradeTest)."""
+        self.assertFalse(_grade_strict(r"\frac{1}{2}", "0.5"))
+        self.assertFalse(_grade_strict("2x+2", "2(x+1)"))
 
+
+
+class TolerantGradeTest(unittest.TestCase):
+    """Replies the strict reader scores wrong although the math is right.
+
+    Each reply is a shape taken from the saved Inkling runs on Project Maya and FITQ: the
+    prompt asks for no format, so the models answer in prose.
+    """
+
+    def test_a_bare_answer_with_units_passes(self):
+        self.assertTrue(_grade_answer("42", "42 inches"))
+
+    def test_a_word_answer_followed_by_working_passes(self):
+        self.assertTrue(_grade_answer(r"\text{Evelyn}", "Evelyn\n\nShe has the highest average."))
+
+    def test_an_answer_first_reply_passes(self):
+        reply = "27 \u2014 since three consecutive integers sum to 3n, the cube is divisible by 3."
+        self.assertTrue(_grade_answer("27", reply))
+
+    def test_a_final_answer_sentence_passes(self):
+        self.assertTrue(_grade_answer("7", "We add the terms.\n\nThe answer is 7."))
+
+    def test_a_display_block_answer_passes(self):
+        self.assertTrue(_grade_answer(r"\frac{1}{2}", "So the result is\n\\[\n0.5\n\\]"))
+
+    def test_a_bold_final_line_passes(self):
+        self.assertTrue(_grade_answer("12", "Counting the cases gives **12**"))
+
+    def test_an_ordered_pair_passes(self):
+        self.assertTrue(_grade_answer(r"\left( 3, \frac{\pi}{2} \right)", r"\((3,\frac{\pi}{2})\)"))
+
+    def test_a_percent_and_a_decimal_pass(self):
+        self.assertTrue(_grade_answer("25", "The share is 25%"))
+        self.assertTrue(_grade_answer(r"\frac{3}{4}", "0.75"))
+
+    def test_a_wrong_answer_in_prose_still_fails(self):
+        self.assertFalse(_grade_answer("42", "The result is 41 inches."))
+        self.assertFalse(_grade_answer("42", "Evelyn"))
+
+    def test_a_reply_that_mentions_the_gold_but_ends_elsewhere_fails(self):
+        self.assertFalse(_grade_answer("42", "I first guessed 42, but the correct total is 43."))
+
+    def test_an_empty_reply_fails(self):
+        self.assertFalse(_grade_answer("42", ""))
+        self.assertFalse(_grade_answer("42", "   \n"))
+
+    def test_an_unreadable_answer_is_wrong_and_never_raises(self):
+        """Mismatched brackets, a stray multivariate root and plain nonsense each raise a
+        different sympy error type. None may end the leg."""
+        for reply in ("((1,2)", r"\sqrt{x^2+y^2+z}", "x ?? y", "[[{"):
+            with self.subTest(reply=reply):
+                self.assertFalse(_grade_answer("42", reply))
+
+    def test_a_strict_pass_is_never_taken_back(self):
+        for gold, reply in (("42", r"\boxed{42}"), (r"\pi", r"\(\pi\)")):
+            with self.subTest(gold=gold):
+                self.assertTrue(_grade_strict(gold, reply))
+                self.assertTrue(_grade_answer(gold, reply))
 
 
 class RunTest(unittest.TestCase):

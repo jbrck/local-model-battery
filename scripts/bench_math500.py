@@ -2,17 +2,20 @@
 """MATH-500: symbolic math reasoning on the shared leg contract.
 
 Reads problems from the items file (default data/math500.json), sends each to
-the endpoint through ask(), grades with sympy equivalence against the reference
-answer, and writes one result block for the orchestrator.
+the endpoint through ask(), grades against the reference answer, and writes one
+result block for the orchestrator. Grading is two-stage: the strict reader (boxed or
+inline-math answer, sympy equivalence) first, then the format-tolerant reader in
+scripts/lib/math_answer.py for a model that answers in prose, with units, or answer-first.
 """
 from __future__ import annotations
 
+import logging
 import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from sympy import SympifyError, simplify  # noqa: E402
+from sympy import simplify  # noqa: E402
 from scripts.lib.harness import (  # noqa: E402
     LegArgs,
     Tally,
@@ -26,10 +29,12 @@ from scripts.lib.harness import (  # noqa: E402
     replay_response,
     write_case,
 )
+from scripts.lib.math_answer import PARSE_ERRORS, tolerant_grade  # noqa: E402
 
 # What sympy can raise on text that is not an expression: its own wrapped error, the
 # ValueError it re-raises from parse_expr, and the TypeError a bad call produces.
-GRADER_ERRORS = (SympifyError, ValueError, TypeError, AttributeError, SyntaxError)
+GRADER_ERRORS = PARSE_ERRORS
+LOGGER = logging.getLogger(__name__)
 
 SYSTEM_PROMPT = ("Answer directly and concisely. No preamble. No meta-commentary. "
                  "No sign-off. Stay on topic; stop when the answer is complete.")
@@ -124,7 +129,7 @@ def _extract_answer(text: str) -> str:
     return text
 
 
-def _grade_answer(gold: str, pred: str) -> bool:
+def _grade_strict(gold: str, pred: str) -> bool:
     """Compare gold and predicted answers using sympy simplification."""
     gold = _latex_simplify(_extract_answer(gold.strip()))
     pred = _latex_simplify(_extract_answer(pred.strip()))
@@ -135,12 +140,24 @@ def _grade_answer(gold: str, pred: str) -> bool:
         return True
     try:
         return bool(simplify(gold) == simplify(pred))
-    except GRADER_ERRORS:
+    except GRADER_ERRORS as error:
         # sympy raises more than SympifyError on text it cannot read as an expression.
         # A gold like "(a+5)(b+2)" parses as a call on an Add and raises ValueError, and
         # that escaped the old handler and killed the whole leg at case 103 of 500.
         # An answer the grader cannot parse is simply not equal; it never ends the leg.
+        LOGGER.info("unreadable strict pair %r vs %r: %s", gold, pred, type(error).__name__)
         return gold.strip().lower() == pred.strip().lower()
+
+
+def _grade_answer(gold: str, pred: str) -> bool:
+    """Strict reading first, then the format-tolerant one. Never fails a strict pass.
+
+    The prompt never asks for a format, so a correct answer can arrive as "42 inches",
+    "x = 5", a sentence, or a first line with the working below it. The strict reader
+    scores those wrong. Scored this way a run is comparable with any other run on this
+    grader; an older run must be regraded first (scripts/tools/regrade_math500.py).
+    """
+    return _grade_strict(gold, pred) or bool(tolerant_grade(gold, pred))
 
 
 # ---------- main ----------
