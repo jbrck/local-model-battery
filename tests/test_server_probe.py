@@ -175,6 +175,41 @@ class ModelsFallbackTest(unittest.TestCase):
         self.assertTrue(any("models" in error for error in facts.errors))
 
 
+class ModelsWindowTest(unittest.TestCase):
+    """A window reported on the model list, for engines with no llama.cpp /props."""
+
+    def probe(self, routes: dict) -> ServerFacts:
+        with JsonStub(routes) as stub:
+            cfg = ModelConfig(name="stub", endpoint=stub.endpoint, timeout_s=5)
+            return probe_server(cfg, run_thinking=False, run_tools=False)
+
+    def test_context_length_on_the_model_list_is_the_window(self):
+        facts = self.probe({"/v1/models": (200, {"data": [
+            {"id": "m", "context_length": 262144, "max_model_len": 262144}]})})
+        self.assertEqual(facts.ctx, 262144)
+        self.assertTrue(facts.window_is_known)
+
+    def test_max_model_len_alone_is_enough(self):
+        facts = self.probe({"/v1/models": (200, {"data": [{"id": "m", "max_model_len": 8192}]})})
+        self.assertEqual(facts.ctx, 8192)
+
+    def test_props_window_wins_over_the_model_list(self):
+        facts = self.probe({"/props": (200, props(ctx=65536)),
+                            "/v1/models": (200, {"data": [{"id": "m", "context_length": 1}]})})
+        self.assertEqual(facts.ctx, 65536)
+
+    def test_props_without_a_window_fall_back_to_the_model_list(self):
+        facts = self.probe({"/props": (200, {"total_slots": 1}),
+                            "/v1/models": (200, {"data": [{"id": "m", "context_length": 4096}]})})
+        self.assertEqual(facts.ctx, 4096)
+        self.assertTrue(facts.reachable)
+
+    def test_a_junk_window_reads_as_unknown(self):
+        for junk in ("big", 0, -5, None, True):
+            facts = self.probe({"/v1/models": (200, {"data": [{"id": "m", "context_length": junk}]})})
+            self.assertFalse(facts.window_is_known, junk)
+
+
 class PropsShapeTest(unittest.TestCase):
     """/props payloads that answer but do not match the expected shape."""
 

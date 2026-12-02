@@ -81,6 +81,40 @@ class ParseStreamTest(unittest.TestCase):
         self.assertEqual((timing.chunks, timing.decode_s, timing.decode_tps), (0, 0.0, 0.0))
 
 
+class StreamErrorEventTest(unittest.TestCase):
+    """A refusal that arrives as an event inside an HTTP 200 stream is a failure."""
+
+    REFUSAL = (b'data: {"error": {"message": "context length 262144 exceeded", '
+               b'"type": "invalid_request_error", "code": "context_length_exceeded"}}')
+
+    def parse(self, *lines: bytes) -> StreamTiming:
+        return parse_stream(list(lines), clock=lambda: 1.0, started=0.0)
+
+    def test_an_invalid_request_error_event_reads_as_a_400(self):
+        timing = self.parse(b'data: {"choices": [{"delta": {"role": "assistant"}}]}',
+                            self.REFUSAL, b"data: [DONE]")
+        self.assertFalse(timing.response.ok)
+        self.assertEqual(timing.response.status, 400)
+        self.assertIn("context length 262144 exceeded", timing.response.error or "")
+
+    def test_any_other_error_event_reads_as_a_server_failure(self):
+        timing = self.parse(b'data: {"error": {"message": "engine fault", "type": "server_error"}}')
+        self.assertEqual(timing.response.status, 500)
+        self.assertFalse(timing.response.ok)
+
+    def test_a_bare_string_error_is_kept(self):
+        timing = self.parse(b'data: {"error": "out of memory"}')
+        self.assertIn("out of memory", timing.response.error or "")
+
+    def test_an_error_after_tokens_still_fails_the_request(self):
+        timing = self.parse(event("a"), self.REFUSAL)
+        self.assertFalse(timing.response.ok)
+
+    def test_a_stream_without_an_error_event_is_unchanged(self):
+        timing = self.parse(event("a"), usage_event(2))
+        self.assertTrue(timing.response.ok)
+
+
 class AsCountTest(unittest.TestCase):
     def test_numbers_and_numeric_strings_become_counts(self):
         self.assertEqual((as_count(7), as_count(7.9), as_count("12")), (7, 7, 12))

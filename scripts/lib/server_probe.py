@@ -16,6 +16,7 @@ THINKING_ON_BODY = {"chat_template_kwargs": {"enable_thinking": True}}
 THINKING_PROMPT = "How many r's are in the word strawberry? Answer with the number."
 REASONING_DIFF_RATIO = 0.1
 REASONING_DIFF_FLOOR = 8
+MODEL_WINDOW_KEYS = ("context_length", "max_model_len", "max_context_length")
 TOOL_AND_GRAMMAR_BODY = {
     "tools": [{
         "type": "function",
@@ -161,19 +162,37 @@ def _first_model_id(models: dict) -> str | None:
     return None
 
 
-def _probe_models(cfg: ModelConfig) -> tuple[bool, str | None, tuple[str, ...]]:
-    """Fallback reachability check for a server that is not llama.cpp and has no /props."""
+def _models_window(models: dict) -> int | None:
+    """The window an OpenAI-style model entry reports for itself, or None when it says nothing.
+
+    Engines that serve no llama.cpp /props put it on the model list instead, under
+    `context_length` or `max_model_len`.
+    """
+    data = models.get("data") or []
+    first = data[0] if isinstance(data, list) and data else {}
+    if not isinstance(first, dict):
+        return None
+    for key in MODEL_WINDOW_KEYS:
+        value = _int_or_none(first.get(key))
+        if value and value > 0:
+            return value
+    return None
+
+
+def _probe_models(cfg: ModelConfig) -> tuple[bool, str | None, int | None, tuple[str, ...]]:
+    """Read the model list: (reachable, model id, window, errors). The fallback for a server
+    that is not llama.cpp and has no /props."""
     _, models, error = get_json(f"{cfg.endpoint.rstrip('/')}/models", cfg.api_key)
     errors = (f"models: {error}",) if error else ()
     if not isinstance(models, dict):
-        return False, None, errors
+        return False, None, None, errors
     model_id = _first_model_id(models)
-    return (True, model_id, errors) if model_id else (False, None, errors)
+    return bool(model_id), model_id, _models_window(models), errors
 
 
 def _int_or_none(value: object) -> int | None:
     """An int as reported, or None for anything the server typed loosely."""
-    return value if isinstance(value, int) else None
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 def _props_fields(raw: dict | None) -> tuple[int | None, int | None, bool | None]:
@@ -197,9 +216,12 @@ def _fetch_props(cfg: ModelConfig) -> _Props:
     ctx, slots, mentions = _props_fields(raw)
     reachable = raw is not None or status == 200
     served_model = None
-    if not reachable:
-        reachable, served_model, model_errors = _probe_models(cfg)
-        errors.extend(model_errors)
+    if not reachable or ctx is None:
+        models_up, served_model, window, model_errors = _probe_models(cfg)
+        ctx = ctx if ctx is not None else window
+        if not reachable:
+            reachable = models_up
+            errors.extend(model_errors)
     return _Props(reachable=reachable, served_model=served_model,
                   ctx=ctx, slots=slots,
                   mentions_thinking=mentions, raw=raw, errors=tuple(errors))

@@ -24,6 +24,8 @@ from scripts.lib.model import ChatResponse, ModelConfig, build_body
 
 DATA_PREFIX = b"data:"
 DONE_MARKER = b"[DONE]"
+HTTP_BAD_REQUEST = 400
+HTTP_SERVER_ERROR = 500
 
 
 def as_count(value: object) -> int:
@@ -72,6 +74,8 @@ class _Accumulator:
     chunks: int = 0
     first_at: float | None = None
     last_at: float | None = None
+    error: str = ""
+    error_status: int = 500
 
 
 def _delta_text(event: dict) -> tuple[str, str]:
@@ -111,8 +115,25 @@ def _note_meta(acc: _Accumulator, event: dict) -> None:
         acc.timings = event["timings"]
 
 
+def _note_error(acc: _Accumulator, event: dict) -> None:
+    """Keep an in-stream error event.
+
+    Some servers send a refusal as an event inside an HTTP 200 stream, after the headers
+    went out. A client that reads only the status takes it for a reply with no tokens.
+    An invalid_request_error is the server refusing the request, so it reads as a 400.
+    """
+    raw = event.get("error")
+    if raw is None or acc.error:
+        return
+    detail = raw if isinstance(raw, dict) else {"message": raw}
+    acc.error = str(detail.get("message") or detail.get("code") or "stream error")
+    refused = detail.get("type") == "invalid_request_error"
+    acc.error_status = HTTP_BAD_REQUEST if refused else HTTP_SERVER_ERROR
+
+
 def _absorb(acc: _Accumulator, event: dict, now: float) -> None:
     """Fold one decoded event into the accumulator."""
+    _note_error(acc, event)
     _note_tokens(acc, event, now)
     _note_finish(acc, event)
     _note_meta(acc, event)
@@ -135,6 +156,9 @@ def _decode_line(raw: bytes) -> dict | None:
 
 def _response_from(acc: _Accumulator, started: float, ended: float) -> tuple[ChatResponse, bool]:
     """The ChatResponse the Tally reads, and whether the usage block was the server's own."""
+    if acc.error:
+        return (ChatResponse(status=acc.error_status, payload=None, elapsed_s=ended - started,
+                             error=f"HTTP {acc.error_status} {acc.error[:200]}"), False)
     usage = dict(acc.usage)
     reported = bool(usage.get("completion_tokens"))
     if not reported:
