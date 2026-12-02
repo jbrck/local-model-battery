@@ -22,12 +22,32 @@ New leg: `ctxspeed`, decode speed against context depth.
   prefill rate, copy ratio) and `per_trial`. Drafter on versus off is two runs on two server
   launches, compared by `per_depth`.
 
+**Changed (math500)**
+- `_grade_answer` is two readers now. The strict one (boxed or inline-math answer, sympy compare)
+  runs first and a strict pass is never taken back. The tolerant reader in
+  `scripts/lib/math_answer.py` runs second: it reads the end of the reply (bold, `answer is`,
+  display block, last line), then the first line for a model that leads with the answer, and
+  compares by value (units, `x =`, percent, decimal vs fraction, ordered pairs, `\pm`, matrices).
+  The prompt asks for no format, so a correct "42 inches" or "Evelyn" no longer scores zero.
+- An answer sympy cannot read is wrong, not fatal. `PARSE_ERRORS` names every sympy error family
+  seen on real saved answers (`SympifyError`, `TokenError`, `BasePolynomialError`, ...) and each
+  hit is logged. One unreadable answer once ended a leg after 102 of 500 cases.
+- `scripts/tools/regrade_math500.py RUN_DIR` regrades a finished run from its saved outputs under
+  the current grader and writes a csv and a summary. It reproduces the Maya numbers (214 as
+  written, 267 strict, 478 current: 267 + 202 last-line + 9 answer-first; 7 cap hits, 9
+  repetition stops) and FITQ's (239, 238, 465).
+- Cap hits (empty reply, `finish_reason` length) are reported apart from wrong answers.
+
+**Comparability (math500)**
+- Scores from before this change are lower for any model that answers in prose. Regrade the
+  saved outputs with the tool above before comparing. The prompt is unchanged.
+
 **Comparability**
 - Keyed on `cap`, `ctx`, `thinking`, `seed` and `items_sha` (hash of the filler corpus).
 
 ---
 
-MATH-500 grader reads inline-math final answers.
+MATH-500 grader reads any final answer by value, not by format.
 
 **Changed**
 - `scripts/bench_math500.py` now takes a final answer wrapped in `\(...\)` as well as

@@ -1,0 +1,14 @@
+# Inkling 2 Mini FITQ 2.89 bpw served by TensorFold with a standalone DFlash2 drafter.
+#
+# Only what no reader can reach is typed here: the quant label, the drafter the serve
+# loaded, and the weight size on disk. The checkpoint is a safetensors directory.
+
+id = "inkling-2-mini-fitq"
+
+# Inkling-2-Mini-FITQ-2.89bpw checkpoint, 10.1 GB as published by the recipe.
+weights_gb = 10.1
+weight_quant = "FITQ-2.89bpw"
+quant = "FITQ-2.89bpw"
+
+spec_decode = "on"
+draft_model = "Inkling-2-Mini-DFlash2-FITQ-6.00bpw (DFlash2 standalone drafter)"
