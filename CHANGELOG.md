@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+**Tools**
+- `scripts/tools/probe_lcb_problem.py` replays one LiveCodeBench problem greedy and at recommended
+  sampling, to tell a sampling runaway from a model one.
+
 **Docs (running a TensorFold model)**
 - `skill/SKILL.md` pitfalls now cover the three things the Inkling 2 Mini FITQ run hit:
   HermesAgent-20's 403 from a Host-checking engine (`--allowed-host 172.17.0.1`), a guard-aborted

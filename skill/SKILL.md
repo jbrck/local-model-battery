@@ -328,7 +328,7 @@ Judge quality on this stack, on the XP-001 task with a deliberately bad and a de
   partial jsonl) and report the no-code count next to the score: a model that hits the cap with no
   code on about 4 problems in 10 is the model, not the harness. Maya's run did the same (84 of 175
   at the cap), and probing the worst problem at temperature 0.0 and 0.7 shows the loop is not a
-  sampling setting. Plan for 3 to 7 hours on a fast engine.
+  sampling setting (`scripts/tools/probe_lcb_problem.py` runs that probe). Plan for 3 to 7 hours on a fast engine.
 - **MATH-500 saved before the tolerant grader is low for any model that answers in prose.** Run
   `scripts/tools/regrade_math500.py RUN_DIR` and publish the regrade with the strict number beside
   it. Spot check 40 of the last-line passes against the gold answer before quoting it.
