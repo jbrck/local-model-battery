@@ -316,6 +316,22 @@ Judge quality on this stack, on the XP-001 task with a deliberately bad and a de
   leg's log.
 - **Never kill a running leg because of a remark.** "That looks slow" is not a stop command. If JB
   wants it stopped he will say so; ask when unsure.
+- **HermesAgent-20 gets a 403 from an engine that checks the Host header.** The pack runs in
+  Docker and reaches the host at the bridge address (`172.17.0.1`). TensorFold refuses any Host it
+  was not told about, so the leg cannot reach the model and records `not run`. Serve with
+  `--allowed-host 172.17.0.1` and set `HERMESAGENT20_ENDPOINT=http://172.17.0.1:<port>/v1`, or put
+  `scripts/tools/endpoint_bridge.py` in front of an engine that listens on loopback only. Probe the
+  bridge address with `curl` before the leg; a 403 there is this problem.
+- **LiveCodeBench: a guard abort is not a score.** The leg stops early when the guard sees a stall
+  or a run of failures, and a model that loops on hard problems trips it after a handful (FITQ
+  stopped at 7 of 175). The partial result is invalid. Rerun with `--no-guard` (resumes from the
+  partial jsonl) and report the no-code count next to the score: a model that hits the cap with no
+  code on about 4 problems in 10 is the model, not the harness. Maya's run did the same (84 of 175
+  at the cap), and probing the worst problem at temperature 0.0 and 0.7 shows the loop is not a
+  sampling setting. Plan for 3 to 7 hours on a fast engine.
+- **MATH-500 saved before the tolerant grader is low for any model that answers in prose.** Run
+  `scripts/tools/regrade_math500.py RUN_DIR` and publish the regrade with the strict number beside
+  it. Spot check 40 of the last-line passes against the gold answer before quoting it.
 - **sympy on a new Python.** Python 3.14 has no sympy wheels: use a 3.10-3.12 venv, or
   `pip install --no-binary sympy sympy`.
 - **`PYTHONPATH=` isolation** before benchmarks on a host with more than one Python on `PATH`,

@@ -478,4 +478,17 @@ Both corrections came from running the thing rather than from reading it, which 
 the brief being printed on a live endpoint before it is called finished: every defect above was
 invisible against a stub.
 
+## Inkling 2 Mini FITQ run: what failed and what it was not (2026-12-03)
+
+- **HermesAgent-20 never ran (first attempt).** TensorFold answered HTTP 403 to the Docker bridge's
+  Host header. Cause: the engine's host allow-list, not the harness. Relaunching the server with
+  `--allowed-host 172.17.0.1` fixed it; the leg then scored 15/20 with no cap hits.
+- **LiveCodeBench stopped at 7 of 175.** The guard fired after 6 of 7 problems hit the 114,688
+  token cap with no code. A probe of problem 3674 at temperature 0.0 and at 0.7 (top-k 20) shows
+  no finish inside 40,000 tokens, so sampling is not the cause, and Maya's run hit the cap on the
+  same problem. First reading was that this was FITQ-specific. It was not: Maya's final run had 84
+  cap hits in 175. The fix is operational (`--no-guard`), not a code change.
+- **MATH-500 scored 47.8% as run.** The prompt asks for no format and the strict grader scored the
+  format. `regrade_math500.py` gives 465/500 = 93.0%. A seeded 40-item check of the 218 last-line
+  passes matched the gold answer by value in all 40.
 

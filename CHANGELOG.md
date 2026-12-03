@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**Docs (running a TensorFold model)**
+- `skill/SKILL.md` pitfalls now cover the three things the Inkling 2 Mini FITQ run hit:
+  HermesAgent-20's 403 from a Host-checking engine (`--allowed-host 172.17.0.1`), a guard-aborted
+  LiveCodeBench run being invalid (rerun with `--no-guard`, report the no-code count), and
+  regrading a prose-answering model's MATH-500 before comparing it.
+
 New leg: `ctxspeed`, decode speed against context depth.
 
 **Added**
