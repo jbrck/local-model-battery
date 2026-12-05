@@ -21,9 +21,9 @@ from scripts.lib.legs import (  # noqa: E402
 )
 
 EXPECTED_IDS = (
-    "selftest", "math500", "humaneval_plus", "gpqa_diamond", "instr_v2", "refusal",
+    "selftest", "ctxspeed", "math500", "humaneval_plus", "gpqa_diamond", "instr_v2", "refusal",
     "reasoning", "ifeval", "ifbench", "toolbench", "mmlu", "hermesagent20", "lcb",
-    "ctxspeed", "writing",
+    "writing",
 )
 
 

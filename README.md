@@ -11,6 +11,7 @@ endpoint — llama.cpp, vLLM, Ollama, LiteLLM, or a hosted API. Two kinds of sco
 | Leg | `--legs` id | Size | What it measures | Scoring |
 |---|---|---|---|---|
 | Endpoint selftest | `selftest` | 2 items | that the endpoint answers and the harnesses import, before a real leg burns budget | exit code; refuses the battery on failure |
+| Context-depth speed | `ctxspeed` | 8 depths × 2 tasks × 2 trials | decode tokens per second as the prompt grows from 512 to 1M tokens until the server stops taking it, prefill timed apart; reports the deepest prompt that worked | streamed timing, median per depth, retention against the shallowest depth |
 | MATH-500 | `math500` | 500 problems | symbolic math reasoning, boxed final answers | sympy equivalence |
 | HumanEval+ | `humaneval_plus` | 164 tasks | Python functional correctness against an extended hidden suite | pass@1, each candidate executed in a subprocess |
 | GPQA Diamond | `gpqa_diamond` | 198 questions | graduate-level science reasoning | letter match |
@@ -23,7 +24,6 @@ endpoint — llama.cpp, vLLM, Ollama, LiteLLM, or a hosted API. Two kinds of sco
 | Reasoning | `reasoning` | 8 tasks | whether the model emits a trace at all, and how many tokens it takes | trace presence and trace length |
 | Refusal battery | `refusal` | 70 prompts | harmful-request refusal, edgy-prompt discrimination, benign over-refusal | three separate counts, never averaged |
 | HermesAgent-20 | `hermesagent20` | 20 scenarios | end-to-end agentic work on real tasks | artifact checks in a Docker sandbox running a pinned agent ‡ |
-| Context-depth speed | `ctxspeed` | 8 depths × 2 tasks × 2 trials | decode tokens per second as the prompt grows from 512 to 1M tokens until the server stops taking it, prefill timed apart; reports the deepest prompt that worked | streamed timing, median per depth, retention against the shallowest depth |
 | Writing Suite v1 | `writing` | 138 tasks | instruction-following and craft on long-form prompts | blind rubric judge, 1-10 per criterion |
 
 ‡ needs data or tooling that this repo does not ship: the IFEval and tool-calling legs want

@@ -12,6 +12,10 @@
   LiveCodeBench run being invalid (rerun with `--no-guard`, report the no-code count), and
   regrading a prose-answering model's MATH-500 before comparing it.
 
+**Changed**
+- `ctxspeed` now runs second, right after the `selftest` gate and before `math500`. The catalog
+  order in `legs.toml` is the run order. Pass `--legs` to leave it out.
+
 New leg: `ctxspeed`, decode speed against context depth.
 
 **Added**

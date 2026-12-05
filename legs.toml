@@ -33,6 +33,28 @@ comparability_keys = ["cap", "ctx"]
 known_failures = ["a soft selftest hides a broken venv until 6 hours into the run"]
 
 [[leg]]
+id = "ctxspeed"
+name = "Context-depth decode speed"
+measures = "decode tokens per second as the prompt grows until the server stops taking it, on free prose and on a verbatim copy, with prefill timed apart; reports the deepest prompt that worked"
+scoring = "streamed timing; median decode rate per task and depth, retention against the shallowest depth; a trial is valid when the prompt landed within 10% of its depth and the window filled"
+harness = "native"
+implementation = "in_repo"
+entry = "scripts/ctxspeed_bench.py"
+cap_var = "caps.by_leg.ctxspeed"
+ctx_need = 8192
+thinking = "required_off"
+thinking_effect = "decode rate does not depend on the channel; thinking stays off so the copy task answers on the content channel where copy_ratio reads it"
+prereqs = []
+resume = "done_marker"
+comparability_keys = ["cap", "ctx", "thinking", "seed", "items_sha"]
+known_failures = [
+  "one run is one engine configuration; drafter on versus off is two runs on two server launches, compared by per_depth, because a leg cannot restart the server",
+  "the leg reads the window from /props and skips rungs past it, so the ceiling it reports is the launch setting, not the hardware; relaunch with a larger window to look further, or pass --ignore-window to send every rung",
+  "the first byte arrives after prefill, so a host with slow prefill needs the 7200 second time-to-first-token allowance; a timeout at depth is reported as a hardware limit",
+  "a model that ignores the copy instruction produces a copy_ratio near zero and the copy rows read as prose rows",
+]
+
+[[leg]]
 id = "math500"
 name = "MATH-500"
 measures = "symbolic math reasoning, boxed final answers"
@@ -281,28 +303,6 @@ comparability_keys = ["cap", "ctx", "thinking", "items_sha", "slots"]
 known_failures = [
   "16 of 100 problems never emitted a code block and consumed 7.4 of 14.1 hours",
   "budget for the worst case, not the average",
-]
-
-[[leg]]
-id = "ctxspeed"
-name = "Context-depth decode speed"
-measures = "decode tokens per second as the prompt grows until the server stops taking it, on free prose and on a verbatim copy, with prefill timed apart; reports the deepest prompt that worked"
-scoring = "streamed timing; median decode rate per task and depth, retention against the shallowest depth; a trial is valid when the prompt landed within 10% of its depth and the window filled"
-harness = "native"
-implementation = "in_repo"
-entry = "scripts/ctxspeed_bench.py"
-cap_var = "caps.by_leg.ctxspeed"
-ctx_need = 8192
-thinking = "required_off"
-thinking_effect = "decode rate does not depend on the channel; thinking stays off so the copy task answers on the content channel where copy_ratio reads it"
-prereqs = []
-resume = "done_marker"
-comparability_keys = ["cap", "ctx", "thinking", "seed", "items_sha"]
-known_failures = [
-  "one run is one engine configuration; drafter on versus off is two runs on two server launches, compared by per_depth, because a leg cannot restart the server",
-  "the leg reads the window from /props and skips rungs past it, so the ceiling it reports is the launch setting, not the hardware; relaunch with a larger window to look further, or pass --ignore-window to send every rung",
-  "the first byte arrives after prefill, so a host with slow prefill needs the 7200 second time-to-first-token allowance; a timeout at depth is reported as a hardware limit",
-  "a model that ignores the copy instruction produces a copy_ratio near zero and the copy rows read as prose rows",
 ]
 
 [[leg]]
