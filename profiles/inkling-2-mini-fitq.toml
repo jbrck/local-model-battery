@@ -12,3 +12,8 @@ quant = "FITQ-2.89bpw"
 
 spec_decode = "on"
 draft_model = "Inkling-2-Mini-DFlash2-FITQ-6.00bpw (DFlash2 standalone drafter)"
+
+# A model that loops on hard problems trips the LCB guard after a handful and the partial
+# result is invalid (it stopped at 7 of 175). Run the whole set and report the no-code count.
+[leg.lcb]
+no_guard = true

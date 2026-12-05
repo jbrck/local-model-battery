@@ -20,6 +20,7 @@ from scripts.lib.fit import (
     kv_bytes_per_token,
     parse_kv_bits,
 )
+from scripts.lib.leg_overrides import leg_overrides
 from scripts.lib.legs import Interpreter, Leg, interpreter_hint, resolve_cap, resolve_interpreter
 from scripts.lib.model_probe import SOURCE_PROFILE, SOURCE_UNKNOWN, ModelShape
 from scripts.lib.pilot import PilotResult
@@ -618,7 +619,8 @@ def plan_ctx(standard: dict, fit: Fit, footprint: Footprint, largest_cap: int,
 
 def plan_legs(legs: list[Leg], standard: dict, ctx: int, thinking_request: str,
               server: ServerFacts, host: HostFacts, judge: Judge | None,
-              pilot: PilotResult) -> tuple[list[PlannedLeg], list[Skip], list[Decision]]:
+              pilot: PilotResult,
+              profile: dict | None = None) -> tuple[list[PlannedLeg], list[Skip], list[Decision]]:
     """Every selected leg, with its cap clamped to the window and its prerequisites resolved."""
     headroom = prompt_headroom(standard)
     planned: list[PlannedLeg] = []
@@ -635,15 +637,18 @@ def plan_legs(legs: list[Leg], standard: dict, ctx: int, thinking_request: str,
             continue
         mode, note = resolve_thinking(leg, thinking_request, server)
         interpreter = resolve_interpreter(leg, standard)
+        profile_args = leg_overrides(profile or {}, leg.id, host)
         planned.append(PlannedLeg(leg=leg, cap=cap, ctx=ctx, thinking=mode,
                                   budget_s=budget_seconds(leg, cap, pilot, standard),
                                   case_timeout_s=pilot.case_timeout_s(cap),
                                   dependencies=dependencies, note=note,
-                                  extra_args=tuple(leg.args),
+                                  extra_args=tuple(leg.args) + profile_args,
                                   interpreter=interpreter.path,
                                   interpreter_source=interpreter.source))
         decisions.append(_cap_decision(leg, cap, standard_cap, ctx))
         decisions.append(_harness_decision(leg))
+        if profile_args:
+            decisions.append(_profile_args_decision(leg, profile_args))
         if interpreter.borrowed:
             decisions.append(_interpreter_decision(leg, interpreter))
     return planned, skips, decisions
@@ -689,6 +694,17 @@ def _harness_decision(leg: Leg) -> Decision:
         consequence=f"{leg.id} is scored by {leg.harness} at this commit; a harness bump "
                     f"voids the comparison with earlier runs",
         source=STANDARD)
+
+
+def _profile_args_decision(leg: Leg, args: tuple[str, ...]) -> Decision:
+    """The row that says the profile, not the catalog, set flags on a leg."""
+    return Decision(
+        variable=f"profile_args:{leg.id}", kind=KIND_CAPACITY,
+        chosen=" ".join(args), standard_value="",
+        consequence=(f"{leg.id} runs with {' '.join(args)} from the profile's [leg.{leg.id}] "
+                     f"table (model settings, then any table whose key is in a GPU name); "
+                     f"the cap and the window stay the standard's"),
+        source=PROFILE)
 
 
 def _interpreter_decision(leg: Leg, interpreter: Interpreter) -> Decision:
@@ -1164,7 +1180,7 @@ def plan_run(standard: dict, legs: list[Leg], variables: list[Variable], profile
     ctx, ctx_decision = plan_ctx(standard, fit, footprint, largest_cap, engine_facts.window)
     request = _thinking_request(profile)
     planned, skips, leg_decisions = plan_legs(chosen, standard, ctx, request, server, host,
-                                              judge, pilot)
+                                              judge, pilot, profile)
     inputs = _PlanInputs(standard=standard, variables=variables, profile=profile, host=host,
                          server=server, pilot=pilot, judge=judge, fit=fit,
                          footprint=footprint, engine=engine_facts,

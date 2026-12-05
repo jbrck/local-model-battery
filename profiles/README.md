@@ -5,8 +5,9 @@ describe: not the GGUF header, and not a HuggingFace model directory. Even then
 it only supplies the numbers those readers could not. The normal path is no
 profile at all: point `scripts/plan_run.py` at the model with `--model-file` or
 `--model-dir`, or let it read from a live endpoint, and the shape comes off the
-model itself. Nothing here is a benchmark setting: caps, thinking and seeds all
-come from `standard.toml`.
+model itself. Caps, thinking and seeds are not profile settings: they come from `standard.toml`.
+The one exception is how a leg's runner behaves (below), which changes whether a run
+finishes and never what it measures.
 
 ## Fields
 
@@ -26,6 +27,34 @@ another number.
 
 `weights_gb` and the three shape numbers are required for a real fit answer. Leave them out
 and the plan says so and hands the placement question to the engine.
+
+## Leg settings: per model and per hardware
+
+A `[leg.<id>]` table sets runner flags for one leg. Only `lcb` has any, and only the ones that
+decide whether the run gets to finish:
+
+| Setting | Flag it sets | Meaning |
+|---|---|---|
+| `no_guard` | `--no-guard` | do not abort on a stall or a run of no-code problems |
+| `max_consecutive_failures` | `--max-consecutive-failures` | no-code or engine failures in a row before the guard stops |
+| `stall_min` | `--stall-min` | minutes without an answer before the guard stops |
+| `max_hours` | `--max-hours` | the guard's wall-clock budget |
+| `workers` | `--workers` | sandboxed code-evaluation workers |
+| `exec_timeout` | `--exec-timeout` | seconds one generated program may run |
+
+`true` adds the bare flag, a number adds its value, `false` adds nothing. A table under
+`[leg.lcb.hardware."<text>"]` applies when `<text>` appears in any GPU name (case ignored), and
+its settings win over the model's. The longer key is applied last. An unknown setting, a string
+value or a table on a leg with no settings fails the plan.
+
+    [leg.lcb]
+    stall_min = 30
+
+    [leg.lcb.hardware."RTX 3080"]
+    no_guard = true
+
+The plan prints a `profile_args:lcb` row with the flags it added. The cap (114688) and the window
+are not here: lowering them is a separate, labelled run.
 
 ## What the numbers do
 

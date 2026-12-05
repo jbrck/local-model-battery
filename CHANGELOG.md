@@ -12,6 +12,13 @@
   LiveCodeBench run being invalid (rerun with `--no-guard`, report the no-code count), and
   regrading a prose-answering model's MATH-500 before comparing it.
 
+**Added**
+- A profile's `[leg.lcb]` table sets the LiveCodeBench runner's guard (`no_guard`,
+  `max_consecutive_failures`, `stall_min`, `max_hours`) and its scorer (`workers`, `exec_timeout`).
+  `[leg.lcb.hardware."<text>"]` overrides it on a host whose GPU name contains the text. The orchestrator
+  appends the flags to the leg's command, the plan reports them as `profile_args:lcb`, and the
+  cap and window stay the standard's. `profiles/inkling-2-mini-fitq.toml` turns the guard off.
+
 **Changed**
 - `ctxspeed` now runs second, right after the `selftest` gate and before `math500`. The catalog
   order in `legs.toml` is the run order. Pass `--legs` to leave it out.

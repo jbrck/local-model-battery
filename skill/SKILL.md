@@ -324,7 +324,8 @@ Judge quality on this stack, on the XP-001 task with a deliberately bad and a de
   bridge address with `curl` before the leg; a 403 there is this problem.
 - **LiveCodeBench: a guard abort is not a score.** The leg stops early when the guard sees a stall
   or a run of failures, and a model that loops on hard problems trips it after a handful (FITQ
-  stopped at 7 of 175). The partial result is invalid. Rerun with `--no-guard` (resumes from the
+  stopped at 7 of 175). The partial result is invalid. Set `no_guard = true` under `[leg.lcb]` in the model's
+  profile (or, for a run already aborted, call `scripts/adapters/lcb.py --no-guard`; it resumes from the
   partial jsonl) and report the no-code count next to the score: a model that hits the cap with no
   code on about 4 problems in 10 is the model, not the harness. Maya's run did the same (84 of 175
   at the cap), and probing the worst problem at temperature 0.0 and 0.7 shows the loop is not a

@@ -334,6 +334,54 @@ class MeasuredCostTest(unittest.TestCase):
         self.assertIn("context limit", row.consequence)
 
 
+class LegOverridesPlanTest(unittest.TestCase):
+    """A profile's [leg.lcb] table reaches the planned leg's argv, per model and per host."""
+
+    PROFILE = dict(FITS, leg={"lcb": {"stall_min": 30,
+                                      "hardware": {"RTX 3080": {"no_guard": True}}}})
+
+    def lcb_plan(self, profile: dict, host):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "test6.jsonl").write_text('{"question_id": 1}\n')
+            present = copy.deepcopy(STANDARD)
+            for entry in present["data"]["external"]:
+                if entry["id"] == "lcb_data":
+                    entry["path"] = str(Path(folder, "test6.jsonl"))
+                    entry["sha256_16"] = ""
+                if entry["id"] == "lcb_source":
+                    entry["path"] = folder
+            stub = Dependency("interpreter_imports", True, "stubbed for this test")
+            with mock.patch("scripts.lib.prereqs.interpreter_dependency", return_value=stub):
+                return plan(profile, standard=present, host=host, selected=("lcb",))
+
+    def test_the_model_setting_reaches_the_leg(self):
+        result = self.lcb_plan(self.PROFILE, RICH)
+        self.assertEqual(runnable(result, "lcb").extra_args, ("--stall-min", "30"))
+
+    def test_the_matching_hardware_adds_its_setting(self):
+        result = self.lcb_plan(self.PROFILE, PAIR)
+        self.assertEqual(runnable(result, "lcb").extra_args, ("--stall-min", "30", "--no-guard"))
+
+    def test_a_profile_without_the_table_leaves_the_leg_alone(self):
+        result = self.lcb_plan(FITS, PAIR)
+        self.assertEqual(runnable(result, "lcb").extra_args, ())
+
+    def test_the_plan_says_what_it_changed_and_why(self):
+        row = decision(self.lcb_plan(self.PROFILE, PAIR), "profile_args:lcb")
+        self.assertEqual(row.chosen, "--stall-min 30 --no-guard")
+        self.assertEqual(row.source, "profile")
+        self.assertFalse(row.is_deviation)
+
+    def test_no_override_means_no_row(self):
+        result = self.lcb_plan(FITS, PAIR)
+        self.assertEqual([r for r in result.decisions if r.variable == "profile_args:lcb"], [])
+
+    def test_the_args_survive_the_round_trip(self):
+        result = self.lcb_plan(self.PROFILE, PAIR)
+        again = plan_from_dict(result.to_dict())
+        self.assertEqual(runnable(again, "lcb").extra_args, ("--stall-min", "30", "--no-guard"))
+
+
 class CapTest(unittest.TestCase):
     def test_a_standard_cap_wider_than_the_window_is_clamped_and_reported(self):
         tight = copy.deepcopy(STANDARD)
