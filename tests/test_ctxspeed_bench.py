@@ -13,6 +13,7 @@ from scripts.ctxspeed_bench import (BISECT_RESOLUTION, DEFAULT_RUNGS, MIN_DECODE
                                     failure_kind, ladder, main, parse_args, per_depth, plan_climb,
                                     pooled_decode_tps, retention, run_leg, run_trial,
                                     server_rate, split_csv, trial_row, trial_seed, WINDOW_SLACK)
+from scripts.lib.corpus import build_context
 from scripts.lib.harness import LegArgs, Tally, leg_config
 from scripts.lib.model import ChatResponse
 from scripts.lib.stream import StreamTiming
@@ -128,6 +129,21 @@ class TrialRowTest(unittest.TestCase):
         args = LegArgs(model="m", seed=42)
         seeds = {trial_seed(args, trial, task) for trial in range(5) for task in range(2)}
         self.assertEqual(len(seeds), 10)
+
+    def test_depths_and_resends_get_distinct_seeds_so_no_prompt_reuses_a_cached_prefix(self):
+        args = LegArgs(model="m", seed=42)
+        depths = (512, 8192, 32768, 65536, 126084, 262144, 524288, 1048576)
+        seeds = {trial_seed(args, trial, task, depth, attempt)
+                 for trial in range(2) for task in range(2) for depth in depths
+                 for attempt in range(2)}
+        self.assertEqual(len(seeds), 2 * 2 * len(depths) * 2)
+        self.assertNotIn(args.seed, seeds)
+
+    def test_a_deeper_rung_does_not_start_with_the_shallower_rungs_filler(self):
+        args = LegArgs(model="m", seed=42)
+        shallow = build_context(CORPUS, 2000, trial_seed(args, 0, 0, 512))
+        deep = build_context(CORPUS, 6000, trial_seed(args, 0, 0, 8192))
+        self.assertFalse(deep.startswith(shallow[:200]))
 
 
 class RateTest(unittest.TestCase):

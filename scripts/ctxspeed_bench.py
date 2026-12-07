@@ -81,6 +81,8 @@ WARMUP_TOKENS = 64
 COPY_GRAM = 6
 SEED_STRIDE_TRIAL = 101
 SEED_STRIDE_TASK = 7
+SEED_STRIDE_DEPTH = 1_000_003
+SEED_STRIDE_ATTEMPT = 104_729
 
 TASKS = {
     "prose": ("The reference text above is unrelated to this request. Ignore it. Write a long, "
@@ -147,9 +149,17 @@ def build_prompt(context: str, task: str) -> str:
     return f"Reference text:\n\n{context}\n\n---\n\n{TASKS[task]}"
 
 
-def trial_seed(args: LegArgs, trial: int, task_index: int) -> int:
-    """A different filler for every trial and task, so no request can reuse another's prefix."""
-    return args.seed + trial * SEED_STRIDE_TRIAL + task_index * SEED_STRIDE_TASK
+def trial_seed(args: LegArgs, trial: int, task_index: int, depth: int = 0,
+               attempt: int = 0) -> int:
+    """A different filler for every trial, task, depth and resend.
+
+    The filler is the seeded corpus cut to length, so two prompts on the same seed share their
+    whole shorter text as a prefix. Depth and attempt are in the seed so a deeper rung (or a
+    resized resend) never starts with text the server already cached. Without them, prefill
+    past the first rung is a prefix-cache hit and its rate and time to first token are not real.
+    """
+    return (args.seed + trial * SEED_STRIDE_TRIAL + task_index * SEED_STRIDE_TASK
+            + depth * SEED_STRIDE_DEPTH + attempt * SEED_STRIDE_ATTEMPT)
 
 
 def copy_ratio(context: str, output: str, gram: int = COPY_GRAM) -> float:
@@ -267,10 +277,11 @@ def run_trial(cfg, args: LegArgs, corpus: list[str], calibration: Calibration,
     server counted and sent again, and the fix is kept for the depth's later trials. A prompt
     that still lands short after the resize was clipped by the server, not misjudged.
     """
-    seed = trial_seed(args, trial, TASKS_ORDER.index(task))
+    task_index = TASKS_ORDER.index(task)
     overhead = calibration.overhead.get(task, 0)
     filler_tokens = max(depth - overhead, 0)
     for attempt in range(2):
+        seed = trial_seed(args, trial, task_index, depth, attempt)
         scale = calibration.scale.get(depth, 1.0)
         context = build_context(
             corpus, int(filler_tokens * calibration.chars_per_token * scale), seed)
