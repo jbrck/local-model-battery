@@ -40,7 +40,7 @@ model added later is comparable without regenerating anything.
 ## Setup
 
 ```bash
-git clone https://github.com/jbrck/local-model-battery
+git clone https://github.com/bisoneer/local-model-battery
 cd local-model-battery
 bash setup.sh
 ```

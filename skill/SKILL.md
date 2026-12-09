@@ -5,7 +5,7 @@ description: Use when setting up or running the Local Model Battery v2 on any Op
 
 # Local Model Battery v2 — setup and run
 
-Repo: https://github.com/jbrck/local-model-battery (branch `v2-portable-battery` until merged).
+Repo: https://github.com/bisoneer/local-model-battery (branch `v2-portable-battery` until merged).
 
 14 legs. One frozen standard, one profile per model, one result block per leg. The battery
 answers two questions: what did this model score, and was that number taken under the same
