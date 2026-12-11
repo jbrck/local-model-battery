@@ -6,7 +6,7 @@
 #   harness        native  = scored by a script in this repo
 #                  adapter = scored by a third-party harness we wrap and version-pin
 #   implementation in_repo = the entry script is here
-#                  port_pending = the leg exists on the reference box, not yet here
+#                  port_pending = the leg exists outside this repo and has not been ported yet
 #   cap_var        dotted path into standard.toml, or `caps.default`
 #   data           items file for the leg, relative to the repo root (empty when the leg
 #                  brings its own, e.g. an adapter that reads a third-party harness's data)

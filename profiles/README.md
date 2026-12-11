@@ -1,19 +1,20 @@
 # Model profiles
 
 One file per model. A profile is an override for a model that neither reader can
-describe: not the GGUF header, and not a HuggingFace model directory. Even then
-it only supplies the numbers those readers could not. The normal path is no
-profile at all: point `scripts/plan_run.py` at the model with `--model-file` or
-`--model-dir`, or let it read from a live endpoint, and the shape comes off the
-model itself. Caps, thinking and seeds are not profile settings: they come from `standard.toml`.
-The one exception is how a leg's runner behaves (below), which changes whether a run
-finishes and never what it measures.
+describe: not the GGUF header, and not a HuggingFace model directory. It supplies only the
+numbers those readers could not.
+
+The normal path is no profile. Point `scripts/plan_run.py` at the model with `--model-file`
+or `--model-dir`, or let it read a live endpoint, and the shape comes off the model itself.
+
+Caps, thinking and seeds are not profile settings. They come from `standard.toml`. The one
+exception is how a leg's runner behaves (below). It changes whether a run finishes, never
+what it measures.
 
 ## Fields
 
-Copy `example.toml` only when you actually need the override. Every number is
-one you read off a source that knows the model, never one you derive from
-another number.
+Copy `example.toml` only when you need the override. Every number comes from a source that
+knows the model. Never derive one from another number.
 
 | Field | What it is | Where it comes from |
 |---|---|---|
@@ -26,12 +27,12 @@ another number.
 | `[model].kv_type` | KV cache type actually served | the serve command, `--cache-type-k`; defaults to `standard.toml`'s `serve.kv_k` |
 
 `weights_gb` and the three shape numbers are required for a real fit answer. Leave them out
-and the plan says so and hands the placement question to the engine.
+and the plan says so, then hands the placement question to the engine.
 
 ## Leg settings: per model and per hardware
 
 A `[leg.<id>]` table sets runner flags for one leg. Only `lcb` has any, and only the ones that
-decide whether the run gets to finish:
+decide whether the run finishes:
 
 | Setting | Flag it sets | Meaning |
 |---|---|---|
@@ -42,10 +43,10 @@ decide whether the run gets to finish:
 | `workers` | `--workers` | sandboxed code-evaluation workers |
 | `exec_timeout` | `--exec-timeout` | seconds one generated program may run |
 
-`true` adds the bare flag, a number adds its value, `false` adds nothing. A table under
-`[leg.lcb.hardware."<text>"]` applies when `<text>` appears in any GPU name (case ignored), and
-its settings win over the model's. The longer key is applied last. An unknown setting, a string
-value or a table on a leg with no settings fails the plan.
+- `true` adds the bare flag, a number adds its value, `false` adds nothing.
+- A table under `[leg.lcb.hardware."<text>"]` applies when `<text>` appears in any GPU name
+  (case ignored). Its settings win over the model's. The longer key is applied last.
+- An unknown setting, a string value, or a table on a leg with no settings fails the plan.
 
     [leg.lcb]
     stall_min = 30
@@ -53,8 +54,8 @@ value or a table on a leg with no settings fails the plan.
     [leg.lcb.hardware."RTX 3080"]
     no_guard = true
 
-The plan prints a `profile_args:lcb` row with the flags it added. The cap (114688) and the window
-are not here: lowering them is a separate, labelled run.
+The plan prints a `profile_args:lcb` row with the flags it added. The cap (114688) and the
+window are not settable here. Lowering them is a separate, labelled run.
 
 ## What the numbers do
 
@@ -67,14 +68,12 @@ q8_0 cache:
 
     2 * 64 * 8 * 128 * 8 / 8 = 131072 bytes per token = 128 KiB
 
-So 32768 tokens of context costs 4 GiB of VRAM. That is the number that decides whether a
-model "barely fits" on a 24GB card, and therefore whether the window can stay at the
-standard's 131072 or has to come down. When it comes down, every run on this box goes
-off-standard and the manifest says so.
+So 32768 tokens of context costs 4 GiB of VRAM. That number decides whether a model barely
+fits on a 24GB card, and so whether the window can stay at the standard's 131072 or has to
+come down. When it comes down, every run on that host goes off-standard and the manifest says so.
 
 ## The worked example
 
-`example.toml` describes a 27B q4_k_m on a single 24GB card: about 16.4 GB of weights, a
-q8_0 KV cache, and enough VRAM for a long window because the KV is quantised. A 40B q4_k_m
-with the same shape numbers but a f16 cache does not fit the same way, which is exactly the
-kind of thing the profile is for.
+`example.toml` describes a 27B q4_k_m on a single 24GB card: about 16.4 GB of weights and a
+q8_0 KV cache. The quantized KV leaves room for a long window. A 40B q4_k_m with the same
+shape numbers and an f16 cache does not fit the same way. That is what a profile is for.

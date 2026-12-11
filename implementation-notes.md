@@ -1,494 +1,309 @@
-# implementation-notes.md
+# Design notes
 
-Running notes for the v2 portable battery rebuild. Plan of record kept with the authoring
-agent's own planning files (not part of this repo).
+Why the battery is built the way it is. Read this before you change the catalogs, the
+planner, the orchestrator or the judge. Each section states the decision, then the failure
+that justified it.
 
-Sections below follow AGENTS.md §11: Design Decisions, Deviations, Tradeoffs, Open Questions.
-Open Questions need a human answer before the rebuild is final.
+## Catalogs
 
----
+Three flat TOML files at the repo root, loaded with stdlib `tomllib`:
 
-## Design Decisions
+| File | Holds |
+|---|---|
+| `standard.toml` | Frozen caps, limits, seeds, context, budgets, dataset hashes, the judge pin |
+| `legs.toml` | The leg catalog, in run order |
+| `variables.toml` | Every knob, with its measured effect and source |
 
-**[standard.toml, legs.toml, variables.toml — 2026-11-12]**
-Category: Design Decision
-Spec: the plan called for `standard.toml` (frozen caps/limits/seeds/ctx/budgets),
-`legs.toml` (leg catalog) and `variables.toml` (knobs plus measured effects).
-Implemented: three flat TOML files at the repo root, loaded with stdlib `tomllib`.
-Item counts and budget floors live in `standard.toml` only; `legs.toml` does not restate
-them, and the loader joins them by leg id. A comparability key on a leg must map to a
-`stamp_key` on some variable, or the catalog check fails.
-Reason: one frozen number per leg. Restating counts in two files invites the drift that
-already happened between two different hosts' result sets.
+Three more tables feed the consult brief, alongside `variables.toml`: `engines.toml`,
+`model-types.toml` and `use-cases.toml`.
 
-**[scripts/lib/config.py — 2026-11-12]**
-Category: Design Decision
-Spec: not specified.
-Implemented: six small helpers (load, merge, dotted read, path resolve, field check,
-hash prefix). Python floor raised to 3.11 so `tomllib` is available rather than shipping a
-hand-rolled TOML parser.
-Reason: the repo already claimed 3.10+; a parser is a liability and 3.11 is two years old.
+- **One frozen number per leg.** Item counts and budget floors live in `standard.toml` only.
+  `legs.toml` does not restate them. The loader joins them by leg id. Restating counts in two
+  files invited the drift that already happened between two hosts' result sets.
+- **Comparability keys resolve.** A key on a leg must map to a `stamp_key` on some variable, or
+  `check_catalogs.py` fails. That check caught five real gaps. The cost: adding a leg can fail
+  the build until its variable entry exists.
+- **Data identity in one place.** Bundled dataset hashes and external pins (such as
+  `lcb_data.sha256_16`) both live under `[data]` in `standard.toml`.
+- **Short hashes.** Datasets carry `sha256_16` (the first 16 hex digits). 64 bits is plenty to
+  detect a swapped file. It is not a security control.
+- **Python 3.11+.** `scripts/lib/config.py` uses `tomllib`. A hand-rolled TOML parser is a
+  liability.
+- **Loaders stay importable and CLI-free.** `scripts/check_catalogs.py` is the single
+  validation entry point. That keeps the path bootstrap out of library modules.
+- **Two legs, not one.** MATH-500 and HumanEval+ are separate legs. They score differently
+  (sympy equivalence against executed test suites) and belong in different columns.
+- **Third-party harnesses are wrapped, not ported.** LiveCodeBench and HermesAgent-20 run behind
+  a version pin and a prerequisite check. Reimplementing their executors would take weeks and
+  produce numbers that no longer compare with the published ones.
 
-**[variables.toml classes — 2026-11-12]**
-Category: Design Decision
-Spec: "identify variables that would influence those decisions... what capping tokens,
-context length, setting thinking on or off would do to the test."
-Implemented: three classes. `M` measurement (moves the number, must match across a table,
-deviation gets stamped), `C` capacity (moves speed and runnability, logged per host),
-`D` dependency (missing means the leg is skipped with a reason). 26 entries, each carrying
-the measured evidence and its source.
-Reason: a battery that cannot say which of its own knobs is load-bearing will publish
-incomparable rows. The class is what a tool is allowed to do with the knob.
+### Variable classes
 
-**[scripts/lib/legs.py, scripts/lib/variables.py — 2026-11-12]**
-Category: Design Decision
-Spec: the plan wanted `--validate` CLIs inside the loaders.
-Implemented: loaders stay importable and CLI-free; `scripts/check_catalogs.py` is the single
-validation entry point.
-Reason: AGENTS.md one-responsibility-per-file, and it keeps the path bootstrap out of lib
-modules that other code imports.
+`variables.toml` has 26 entries in three classes. The class says what a tool may do with the knob.
 
-## Deviations
+| Class | Meaning | Rule |
+|---|---|---|
+| `M` measurement | Moves the number | Must match across a table. A deviation gets stamped. |
+| `C` capacity | Moves speed and runnability | Logged per host. |
+| `D` dependency | Missing means the leg is skipped | The skip carries a reason. |
 
-**[standard.toml `[data]` — 2026-11-12]**
-> Spec said: `limits.lcb_data_sha16` holds the LCB dataset pin.
-> Implemented: the pin lives in `[data].external` as `lcb_data.sha256_16`, alongside the
-> bundled dataset hashes.
-> Reason: one place for data identity. The original put it under `limits`, which is where the
-> item counts live, so a reader had two places to check for "same data".
+A battery that cannot say which of its own knobs is load-bearing publishes incomparable rows.
 
-**[leg identity — 2026-11-12]**
-> Spec said: the reference box runs 13 legs; the plan modeled `math_he` as one leg.
-> Implemented: MATH-500 and HumanEval+ are two legs, matching this repo (which already ships
-> separate scripts) and the result tables (which have separate columns). Still 13 mechanical
-> legs once `selftest` is counted as a gate rather than a scored leg.
-> Reason: the two benchmarks score differently (sympy equivalence vs. executed test suites)
-> and belong in different columns.
+### Open decisions carry their measured cost
 
-**[hermesagent20 comparability keys — 2026-11-12]**
-> Spec said: keys `case_timeout, sandbox_image, agent_commit`.
-> Implemented: `agent_commit` became `harness_version` (the same pin), and a new
-> `case_timeout` variable was added so the key resolves.
-> Reason: the catalog check proved the key had no variable behind it. `case_timeout` is the
-> single most expensive hidden cap we have measured, so it earns its own entry.
+Every decision that needs the operator prints the measured effect from `variables.toml` next to
+it. The sheet says what choosing differently costs. Rows the standard owns stay quiet, so the two
+or three that matter are not buried.
 
-## Tradeoffs
+- `thinking` becomes an operator question when the weights do not fit the card. On is the
+  standard. Off is a different measurement. Spilled weights pay RAM bandwidth for every
+  reasoning token.
+- A window below lcb's budget names lcb and says what breaks: under 114688 plus headroom, the
+  leg stops at the context limit and does not score what its cap allows.
 
-- **Full SHA-256 vs. prefix.** The bundled datasets carry `sha256_16` (first 16 hex digits)
-  rather than a full digest. The catalogue was written from a computed-prefix listing, so
-  full digests would have to be regenerated by hand for each file. 64 bits is ample for
-  detecting a swapped dataset; it is not a security control.
+## One request at a time
 
-- **Adapters vs. native ports.** The plan defaults to wrapping the three third-party
-  harnesses with a version pin and a prerequisite check. Reimplementing LCB's executor or the
-  HermesAgent-20 sandbox would be a multi-week project and would produce numbers that are no
-  longer comparable with the published ones.
+The tests are daisy-chained, never parallel. A local box serves one model. Two legs or two
+requests in flight fight for the same GPU, and tokens per second stops meaning anything. Run
+rankings partly rest on that number.
 
-- **Validation strictness.** The catalog check refuses a leg whose extra comparability key
-  has no variable behind it. That is stricter than the plan asked for and it already caught
-  five real gaps, but it means adding a leg can fail the build until a variable entry exists.
+The rule is held by construction, not by a lock:
 
-## Open Questions
+- No threads, no asyncio, no multiprocessing under `scripts/`.
+- `run_all` is a `for` loop over the planned legs.
+- `harness.ask` is one blocking POST.
+- The LCB generation phase is a `for` loop of single requests.
 
-**[Whole rebuild — 2026-11-12]**
-Category: Open Question
-The four scope forks from the plan are still unanswered. Work so far is deliberately limited
-to the parts that are identical under every answer.
-1. Leg scope: all 13 plus the writing suite, or a subset?
-2. Third-party harnesses: wrap with a prereq check (current default), or reimplement?
-3. Repo structure: does this public repo become the single source with the reference box's
-   harness folded in as profiles and serve lines, or does the box keep a private harness?
-4. Writing scoring: this repo's CHANGELOG 2.0.0 replaced pairwise prose ELO with the 138-task
-   rubric suite, citing a 75% first-slot bias. Herman's standing note still says pairwise ELO
-   only, never absolute scores. Which is current? Nothing was deleted either way; the
-   pairwise code is already gone from the repo.
+Adding `concurrent.futures` anywhere would break every tps number the battery has produced.
 
-**[Legs 6-13 — 2026-11-12]**
-Category: Open Question
-Nine legs are cataloged but their scripts are `port_pending`: they exist on the reference
-machine as a set of standalone benchmark scripts and have not been ported here. Every one of
-them hardcodes a benchmark-results directory as its default output and several hardcode
-absolute data paths specific to that machine, which is the main portability blocker. Porting
-them is the next chunk of work and depends on answer 1.
+Two settings read like parallelism and are not:
 
-**[Reference machine — 2026-11-12]**
-Category: Open Question
-Nothing on the reference machine was touched. Its harness there still runs the v1 standard.
-Migration is gated on answer 3 and on a dry run comparing output against existing reference rows.
+- `limits.lcb_workers` goes to `num_process_evaluate`, lcb_runner's sandboxed code execution. It
+  runs generated code against the test cases and never touches the model.
+- `serve.slots` is capacity, not concurrency. With unified KV, one request at a time still sees
+  the whole window.
 
-## Integration state (2026-11-12)
+## Run lifecycle
 
-- Every one of the 14 leg entries in `legs.toml` now points at a real in-repo script;
-  `check_catalogs.py` reports 14 in repo, 0 pending.
-- `standard.toml` pins nine bundled item files (four added this pass: ifbench 300, mmlu 500,
-  reasoning 8, refusal 70), and a test enforces that the bundled set equals the set of item
-  files the legs declare.
-- The harness default endpoint is env-overridable (`BATTERY_DEFAULT_ENDPOINT`). The test
-  package points it at a dead port, so a leg test that forgets `--endpoint` fails instantly
-  instead of quietly calling whatever is listening on the operator's machine. One leg test
-  had been passing that way against a live server.
-- Host env overrides take the plan from 8 runnable legs to 12: `LCB_DATA`, `LCB_SRC`,
-  `NLTK_DATA`, and the benchmark venv on `PATH`. `writing` stays skipped until a judge model
-  is configured, which is the intended behaviour.
-- Known gap: the `nltk_data` prereq check probes the interpreter running the planner, not the
-  IFBench verifier interpreter (`--ifbench-python`). With `NLTK_DATA` set and the benchmark
-  venv on `PATH`, ifbench still reports "the nltk module is not installed". Fix is to run the
-  nltk probe through the verifier interpreter and have the planner pass `--ifbench-python`.
-- Quality gate: the full gauntlet run fails on 63 methods (2 complexity, 49 coverage, 36
-  CRAP). Failures span legacy scripts (`report_scores.py`, `validate_suite.py`,
-  `score_writing.py`, `build_scoring_corpus.py`) and the new leg scripts, whose error
-  branches are thin. Not addressed in this pass; `--changed` is the per-commit mode.
+- **Detach.** `--detach` re-executes the run with `subprocess.Popen(..., start_new_session=True)`,
+  appends stdout and stderr to `results/<run>/run.log`, writes `run.pid` and exits without
+  polling. `start_new_session` is the `setsid` syscall without needing the binary or shell quoting.
+- **Status.** `--status` reads the run directory and cross-checks the pid. The pid file records
+  the pid and the run directory together. A bare pid cannot tell a running battery from a
+  recycled pid, and the second one reads as a hang. Liveness is `os.kill(pid, 0)`. Nothing is
+  ever signalled.
+- **Resume.** Every benchmark writes each case to `legs/cases/` as it scores it. An interrupted
+  leg resumes instead of restarting.
+- **The run directory.** `MANIFEST.json`, `run-plan.json`, `legs/*.result.json`, `logs/*.log` and
+  `NOTES.md`. There is no `run.json`. Anything that reads one reports every run as empty.
+- **Report.** `scripts/report.py <run>` writes `report.md` and `report.json` from those files.
 
-## Open questions carry their measured cost (2026-11-12)
+### A leg that never ran is not "not comparable"
 
-- Every decision that needs the operator now prints the measured effect from `variables.toml`
-  next to it, so the sheet says what choosing differently costs rather than only which knobs
-  exist. Rows the standard owns stay quiet; repeating the catalog at all 47 of them would bury
-  the two or three that matter.
-- `thinking` becomes an operator question when the weights do not fit the card: on is the
-  standard, off is a different measurement, and the row carries both the measured cost of the
-  switch and the reason (spilled weights pay RAM bandwidth for every reasoning token).
-- A window limited below lcb's budget now names lcb and says what it breaks: below 114688 plus
-  headroom that leg stops at the context limit instead of scoring what its cap allows.
+`_comparability` in `scripts/lib/report.py` skipped rows with status `NO_RESULT_STATUS`
+(`"no result"`: no result file at all). A leg whose block said `"not run"` fell through and was
+compared against the plan. It recorded no `thinking` value, so the report printed
+`not comparable: lcb ran at thinking ; the plan set on`. Nothing recorded is not the same claim
+as nothing comparable. Both statuses are skipped now.
 
-## The v1 scoring toolchain is gone, and the judge is pinned (2026-11-12)
+## Interpreters
 
-- Deleting beats testing what nothing calls: `report_scores.py`, `validate_suite.py`,
-  `score_writing.py`, `build_scoring_corpus.py`, `lib/reporting.py` and the v1 writing
-  test are removed. The v2 writing leg generates with `bench_writing_generate.py` and
-  scores through `lib/judge.py`, so the three-phase path was dead weight still carrying
-  a gate bill. That single deletion cleared 31 of the 51 gate failures.
-- `lib/reporting.py`'s only live callers were `elapsed` and `start_timer` in the
-  orchestrator. Two functions now live where they are used.
-- The standard pins the judge model (`standard.toml [judge] model = "nous-glm-5-3-flash"`).
-  The judge is a comparability key, so it cannot be a per-run guess; the endpoint stays the
-  operator's, and empty means the endpoint the run itself uses. `--judge-model` still wins.
-- The plan sheet now names the layer that set the judge: `(standard)` when the pin supplied
-  it, `(profile)` when the operator did. Before this the sheet credited every judge to the
-  profile, including a judge no profile ever mentioned.
+The LCB leg imports `lcb_runner` from a checkout named by `--src`, and that package needs
+`datasets`, which the repo's own venv does not carry. Launching every leg with `sys.executable`
+meant the leg died with `ModuleNotFoundError` before its first request.
 
-## The leg that needed another interpreter (2026-11-12)
-
-The LCB leg could not run under the orchestrator at all. `lcb.load_helpers` imports
-`lcb_runner` from the checkout named by `--src`, and that package needs `datasets`, which the
-repo's own venv does not carry. `leg_command` launched every leg with `sys.executable`, so the
-leg raised `ModuleNotFoundError` before the first request. The legacy runs never saw this: they
-prepended a benchmark venv's `bin` directory to `PATH`. A `# pragma: no cover` sat on exactly
-that import, so the gate had no opinion about it.
-
-A leg entry can now declare `interpreter`. `run_battery.leg_command` runs the leg under it and
-falls back to `sys.executable`. `legs.validate_legs` rejects a relative interpreter, because the
-orchestrator runs legs from its own working directory. The plan sheet carries an
-`interpreter:<leg>` dependency row, so the operator meets the choice with the rest of the setup.
-When the interpreter is wrong anyway, the leg writes status `not run` with the failing
-interpreter named in `reason` and `wrong_interpreter`, rather than a traceback that reads like a
-model failure: nothing about that run is the model's fault.
-
-The test is a fake checkout (five small modules) rather than a skip, so the import, the prompt
-call, the extraction fallback and the cwd restore all run in CI. `load_helpers` keeps its
-inline imports, since the checkout path is a runtime flag; it now raises `CheckoutImportError`
-instead of letting a bare `ImportError` escape.
-
-Lesson: a leg that shells out to another venv's tool is fine, but a leg that *imports* from
-another venv has to run under that venv. Say which interpreter on the leg entry, or the run
-dies at minute zero with a message that blames the wrong component.
-
-## The judge is a second model, and it has its own failure modes
-
-The writing leg scores with `nous-glm-5-3-flash` through LiteLLM. As first wired it scored
-nothing, and every sign of that was quiet.
-
-`run_battery.py` forwards `--judge-model` and `--judge-endpoint` to the leg but never the key, and
-the leg defaulted `--judge-api-key` to `not-needed`. Behind a gateway that requires one, every
-judgement is a 401. Generation is a separate step, so the leg still wrote 84 answers and still
-passed.
-
-With the key in place the next failure was the model's dialect. GLM-5.3-flash is a thinking model:
-it spent the full 1200-token `JUDGE_MAX_TOKENS` budget in `reasoning_content` and returned an empty
-`content` with `finish_reason=length`, four calls out of four. `score_answer` called
-`chat_request(..., allow_reasoning_fallback=True)`, which handed the reasoning monologue to the JSON
-parser. Nothing parsed. `judge_scored=0, judge_errors=705`, and because the block's status came from
-generation the leg reported `pass` with `mean_score: 0.0` - a passing zero, which is the worst way
-to present a broken measurement.
-
-Three changes:
-
-- `judge.score_answer` posts through `post_chat` with `extra_body={"reasoning_effort": "none"}` and
-  reads `answer(allow_reasoning_fallback=False)`. A judge that only thinks is a judge that did not
-  score, and the fallback that hid it is gone. Measured after: 2.5-4.6 s per call, valid JSON, mean
-  2.83 on a deliberately bad answer (Hook 1, under the anchor) and 8.67 / 8.00 on a good one.
-- The key resolves `--judge-api-key`, then `WRITING_JUDGE_API_KEY`, then the run's `--api-key`, then
-  `not-needed`. The judge normally shares the run's gateway, so the run's key is the right default.
-- `unscored_judge` rewrites the block when `judge_scored` is 0: status `not scored`, the judge named,
-  the error count, and the first error quoted. `scoring_extra` carries `judge_first_error` to make
-  that possible.
-
-The diagnosis path matters as much as the fix. `_why_no_score` names the three cases in the order
-they happen - transport failure, reasoning-only reply, unparseable prose - so the next operator reads
-why the judge produced nothing instead of re-deriving it. Same shape as `wrong_interpreter` on the LCB
-leg: when a leg fails for a reason that is not the model, the block has to say so.
-
-`setup.sh` also ran `unittest discover -s tests` without `-t .`. `tests/__init__.py` points
-`BATTERY_DEFAULT_ENDPOINT` at a dead port so the endpoint guard has something to refuse, and that
-import only runs when the tests load as a package. Without `-t .` a fresh clone reported three
-failures before the operator ran anything. A setup script that ends in a red suite is worse than no
-setup script.
-
-A fix that lives only in documentation does not hold. The command came back in an ad-hoc run on
-2026-11-12 and produced the same three failures, which read exactly like a code regression: the
-harness had bound `http://localhost:11434/v1` at import, three assertions wanted the dead port, and
-nothing in the failure text mentions import order. `tests/__init__.py` now forces
-`BATTERY_DEFAULT_ENDPOINT` (it was `setdefault`, so an ambient export could win, which is the one
-case the guard exists to catch) and rebinds the already-imported `scripts.lib.harness` module, and
-`test_endpoint_guard.py` imports the package before the harness. `-t .` is still the command to use;
-it is no longer the difference between a green run and a red one.
-
-## The interpreter path pointed at a python that could not run the leg (2026-11-12)
-
-The entry above put a machine-specific absolute path on the LCB leg (a benchmark venv's
-`python3`, baked in verbatim). Two things were wrong with it. Only the second one showed up
-in a test.
-
-That path was a symlink to the system `python3`, and that interpreter cannot import `datasets`
-either. So the fix in the entry above moved the failure instead of removing it. The catalog's
-one machine-local path named an interpreter that would have failed this leg at minute zero, on
-the machine the path was written for.
-
-The capability check asked for the wrong module. It wanted `lcb_runner`, which no interpreter can
-supply: `adapters/lcb.py` puts the checkout on `sys.path` at run time (`--src`, defaulting to
-`LCB_SRC`), so that name only resolves inside the leg. The interpreter has to supply `datasets`.
-
-The leg now names a variable and a capability, never a path:
+The catalog names a variable and a capability, never a path:
 
 ```toml
 interpreter_env = "LCB_PYTHON"
 interpreter_imports = ["datasets"]
 ```
 
-`resolve_interpreter` resolves in order: `LCB_PYTHON` in the environment, then
-`interpreters.LCB_PYTHON` in `standard.toml`, then a legacy absolute `interpreter`, then
-`sys.executable`, stamping which one won. The plan emits the `interpreter:<leg>` row only when the
-resolved path is not the orchestrator's own, and the row names the resolution source. The capability
-check imports `interpreter_imports` under the resolved interpreter and marks the leg `not run` when
-they are absent, so a path that cannot carry the leg fails at plan time instead of hours in.
+`resolve_interpreter` resolves in order and stamps which source won:
 
-The catalog names the variable. The host names the path. A standard carrying
-`interpreters.LCB_PYTHON` keeps the catalog portable and still lets one machine override it from the
-environment.
+1. `LCB_PYTHON` in the environment
+2. `interpreters.LCB_PYTHON` in `standard.toml`
+3. A legacy absolute `interpreter` on the leg
+4. `sys.executable`
 
-Lesson: a capability check is only worth having when it checks what the interpreter actually
-supplies. Checking a name the leg puts on `sys.path` itself proves nothing and passes nowhere.
+- `legs.validate_legs` rejects a relative interpreter, because the orchestrator runs legs from its
+  own working directory.
+- The plan emits an `interpreter:<leg>` row only when the resolved path is not the
+  orchestrator's own, and names the source.
+- The capability check imports `interpreter_imports` under the resolved interpreter. A path that
+  cannot carry the leg marks it `not run` at plan time, not hours in.
+- A wrong interpreter at run time writes status `not run` with the interpreter named in `reason`
+  and `wrong_interpreter`. A traceback would read like a model failure, and nothing about that
+  run is the model's fault.
+- `adapters/lcb.py` raises `CheckoutImportError` instead of letting a bare `ImportError`
+  escape. Its tests use a fake checkout (five small modules), not a skip, so the import, the
+  prompt call, the extraction fallback and the cwd restore all run in CI.
 
-## The spec the battery is held to (2026-11-12)
+Two lessons:
 
-Four requirements, and where each stands:
+- A leg that shells out to another venv's tool is fine. A leg that **imports** from another venv
+  has to run under that venv.
+- A capability check is only worth having when it checks what the interpreter supplies. The
+  interpreter has to supply `datasets`. `lcb_runner` comes from the checkout the leg puts on
+  `sys.path` itself, so checking it proves nothing.
 
-1. **Read the hardware, the model and the engines available.** Hardware and model are done
-   (`env_probe`, `model_probe`). Engines are not: nothing enumerates llama.cpp, vLLM, EXL3, Ollama
-   or Strata, and nothing maps a model to the engines that can serve it. Plan tasks 5, 6, 8.
-2. **Guide the operator through the variables that would change the score.** Done. The decision
-   rows carry chosen against alternative, the consequence and the source of each number, and
-   `variables.toml` records what each variable measured.
-3. **Run detached and save results along the way.** Done. `--detach` re-executes the run in its own
-   session, appends stdout and stderr to `results/<run>/run.log`, writes `run.pid` and exits without
-   polling; `--status` reads the run directory and cross-checks the pid. Every benchmark writes each
-   case to `legs/cases/` as it scores it, so an interrupted leg resumes instead of restarting.
-4. **Output the report.** Done, rebuilt after `3ffe4ce` deleted the v1 toolchain
-   (`report_scores.py`, `build_scoring_corpus.py`) and put nothing in its place: `scripts/report.py
-   <run>` writes `report.md` and `report.json` from the run's own files.
+## The judge
 
-### Deviations
+The writing leg scores with the judge pinned in `standard.toml [judge] model`. The judge is a
+comparability key, so it cannot be a per-run guess.
 
-**[Task 11 — 2026-11-12]**
-Spec said: `--status` reads `run.json`.
-Implemented: there is no `run.json`. The run directory holds `MANIFEST.json`, `run-plan.json`,
-`legs/*.result.json`, `logs/*.log` and `NOTES.md`. `--status` reads those.
-Reason: the plan named a file the orchestrator never wrote. A status command reading it would have
-reported every run as empty.
+- The endpoint stays the operator's. Empty means the endpoint the run itself uses.
+- `--judge-model` still wins over the pin.
+- The plan sheet names the layer that set the judge: `(standard)` or `(profile)`.
+- The key resolves `--judge-api-key`, then `WRITING_JUDGE_API_KEY`, then the run's `--api-key`,
+  then `not-needed`. The judge normally shares the run's gateway.
 
-**[Task 13 — 2026-11-12]**
-Spec said: the report reads `run.json` and the leg result files.
-Implemented: the same correction. The report reads `MANIFEST.json`, `run-plan.json` and
-`legs/*.result.json`.
-Reason: as above.
+### Failure modes a first run hit
 
-**[Task 11 — 2026-11-12]**
-Spec said: re-execute under `setsid`.
-Implemented: `subprocess.Popen(..., start_new_session=True)`.
-Reason: that is the same syscall without depending on the `setsid` binary being installed or on
-shell quoting. The child's session is set before it can be signalled.
+As first wired, the leg scored nothing and every sign of that was quiet:
 
-### Design decisions
+1. **No key.** `run_battery.py` forwarded the judge model and endpoint but not the key. Behind a
+   gateway that requires one, every judgement was a 401. Generation is a separate step, so the leg
+   still wrote its answers and still passed.
+2. **Reasoning swallowed the budget.** The judge model spent its whole `JUDGE_MAX_TOKENS` in
+   `reasoning_content` and returned empty `content` with `finish_reason=length`.
+   `score_answer` had been handing that monologue to the JSON parser. Nothing parsed. The result
+   was `judge_scored=0` with status `pass` and `mean_score: 0.0`: a passing zero, the worst way
+   to present a broken measurement.
+3. **The switch is the endpoint's call.** The fix sent `reasoning_effort: "none"`. Later, a
+   gateway refused it with a 400 saying reasoning is mandatory. Six calls out of six failed,
+   while the same call without the parameter returned 200 three times out of three.
 
-**[Task 11 — 2026-11-12]**
-Category: Design Decision
-Spec: not specified
-Implemented: the pid file records the pid and the run directory together, and a pid whose process is
-alive but is not this run is called out as such.
-Reason: a bare pid file cannot tell a running battery from a recycled pid, and the second one reads
-as a hang. Liveness is checked with `os.kill(pid, 0)` and nothing is ever signalled.
+What holds now:
 
-### Defects found after 11-13 landed
+- `_ask_judge` sends the switch. On exactly that refusal (a non-ok response whose error text
+  names reasoning), it asks once more without it. Any other failure is a real failure and is
+  not retried.
+- Each score carries `judge_path`: `reasoning_off`, `reasoning_on` or `no_call`. A judge that
+  reasoned and one that did not are not the same instrument.
+- The reasoning channel is read only on the `reasoning_on` path. A suppressed call that returns
+  empty spent its budget, and that is an error.
+- `unscored_judge` rewrites the block when `judge_scored` is 0: status `not scored`, the judge
+  named, the error count and the first error quoted.
+- `_why_no_score` names the three causes in the order they happen: transport failure,
+  reasoning-only reply, unparseable prose. When a leg fails for a reason that is not the model,
+  the block has to say so.
 
-**[Task 13 — 2026-11-12]**
-Found by: a test asserting that a harness version matching the plan produces no finding.
-The report called a leg "not comparable" that had never run. `_comparability` skipped rows whose
-status was `NO_RESULT_STATUS` -- `"no result"`, which means no result file at all -- so a leg whose
-block said `status: "not run"` fell through and was compared against the plan anyway. A leg that
-never ran records no `thinking` value, so the report printed:
+### Calibration
 
-    not comparable: lcb ran at thinking ; the plan set on
+`scripts/calibrate_judge.py` scores four answers of known quality (good, bad, truncated, empty)
+through the real `judge.score_answer` path, once, serially.
 
-The LCB leg did not run. Nothing recorded is not the same claim as nothing comparable; both statuses
-are now skipped.
+- Verdict: spread of at least 3.0 **and** good outscores bad is `discriminates`.
+- A judge error or an inverted ordering fails loudly with exit 1.
+- The JSON record is the `judge_calibration` stamp.
+- Tests inject the scoring function, so none touch the network. One subprocess test proves an
+  unreachable judge is reported, not passed.
 
-**[Task 13 — 2026-11-12]**
-`COMPARABLE_KEYS` and `FAILED_STATUSES` were both dead in `report.py`. `COMPARABLE_KEYS` is now the
-tuple `_leg_findings` iterates rather than a second copy of it, and `FAILED_STATUSES` was deleted --
-`run_battery.py` holds the one that is used.
+It caught the 400 above, and only because the answers' quality is known by construction: a judge
+that scored none of them cannot come out `discriminates`. Against the same endpoint it later
+returned spread 7.0: good 8.0, bad 2.0, truncated 5.0, empty 1.0 (the floor, taken without a
+call).
 
-### The quality gate was measuring the wrong file
+## The consult brief
 
-`quality-gauntlet`'s coverage matcher keyed files by basename. `scripts/report.py` and
-`scripts/lib/report.py` share one, so every function in the library was scored against the CLI's
-coverage: 22 of 26 methods read another file's data, `_comparability` reported 0% when it was
-covered at 87%, and the CRAP gate went quiet because it skips methods whose coverage it cannot
-place. The fix is in the skill (`_suffix_match` prefers the longest shared tail, `_basename_match`
-refuses an ambiguous basename instead of picking a file).
+`scripts/consult.py` renders eight sections:
 
-With real numbers the gate failed five functions on CRAP and four on coverage. CRAP cannot go below
-its function's complexity, so passing it at a threshold of 8 means CC <= 7: `report.py` was split
-until nothing exceeds it. A coverage matcher that guesses silently stops being a gate at all.
+1. Host, with sources
+2. Model shape, with its source, and the model types matched against `model-types.toml`
+3. Engine
+4. Fit call
+5. Use cases and variables, with consequences
+6. Judge candidates
+7. Smoke check
+8. The exact `run_battery.py` lineup, with `--detach` and `--status`
 
-### One request at a time, always
+Nothing is decided for the user. `--legs` and `--judge-model` stay placeholders until named.
 
-**[Design — 2026-11-12]** JB's rule: the tests are daisy-chained, never parallel. A local box serves
-one model, so two legs or two requests in flight fight for the same GPU and the tokens-per-second
-figure stops meaning anything -- the number that a run's rankings partly rest on.
+- **Tables are read by id** (`load_knowledge`, `rows_by_id`, `engine_row`). A missing table or
+  row raises `MissingKnowledge`, and the CLI exits 2 naming the ids that exist. No section
+  renders silently empty.
+- **No endpoint.** Section 3 prints the chosen row's `serve` and `smoke` (`--engine ID`), or lists
+  the engines that could serve the file and asks the user to pick. The OS is never consulted.
+  MLX needed no special case. Section 7 becomes the setup checklist and section 8 is withheld
+  with the reason.
+- **No hosts in the brief.** Section 5 quotes a variable's `what_it_changes` and `decision_rule`,
+  not its `effect` rows. The effects carry measured numbers tied to specific hosts. The brief
+  names no host, data or person.
+- **Engine facts** come from `scripts/lib/engine_facts.py`, imported inside a
+  `try/except ImportError`. Stub tests inject a duck-typed stand-in, never the real probe.
+- **Judge candidates** are the endpoint's `/v1/models` list minus everything under test, fetched
+  through the battery's own `get_json`. The pinned default is named even when the endpoint does
+  not serve it.
+- **Regex trap.** `iq?\d` requires a literal leading `i`, because `?` binds to `q`. The quant-tag
+  pattern must be `i?q\d(?:_[a-z0-9]+)*` to match both `Q4_K_M` and `IQ3_XXS`.
 
-Held by construction, not by a lock. There are no threads, no asyncio and no multiprocessing
-anywhere under `scripts/`; `run_all` is a `for` loop over the planned legs, `harness.ask` is one
-blocking POST, and the LCB generation phase is a `for` loop of single requests. Nothing needs to
-enforce the rule because there is no pool to schedule into. A future contributor adding
-`concurrent.futures` to any of it, for speed, would break every tps number the battery has
-produced.
-
-`limits.lcb_workers` is the one setting that reads like parallelism and is not: it is passed to
-`num_process_evaluate`, lcb_runner's sandboxed code execution, which runs generated code against
-the test cases and never touches the model. `serve.slots` is capacity, not concurrency -- with
-unified KV, one request at a time still sees the whole window.
-
-### The gate was checking nothing at all
-
-**[Design — 2026-11-12]** Two faults in `quality-gauntlet` made every `--changed` run of this repo
-partly vacuous, and both are fixed in the skill:
-
-- `get_changed_files` ran `git diff --name-only HEAD` with `cwd=scripts`. Git answers that from the
-  repository root, so each path was prefixed a second time (`scripts/scripts/lib/report.py`),
-  resolved to nothing, and `radon_for_files` swallowed radon's error into `{}`. The gate reported
-  `{"passed": true, "summary": {"total_methods": 0}}`: a pass having analyzed zero files. Only
-  untracked files survived, because `git ls-files` does answer from the current directory. The diff
-  calls now pass `--relative`, deleted paths are dropped, and a run with no files to check says so
-  on stderr instead of reporting a clean pass.
-- The gate runs pytest with `sys.executable`. Run it with the tool venv and every test module that
-  imports a repo dependency skips at collection: `tests/test_bench_math500.py` needs sympy, so it
-  skipped, and all six of math500's functions scored 0% coverage and reported as failures. The repo
-  now declares its gate tooling in `requirements-dev.txt` (`radon`, `pytest`, `pytest-cov`), so its
-  own venv can run both halves of the gate, sympy included.
-
-With the gate reading the right files through the right interpreter the repo stands at 24 failures
-out of 577 methods: 15 CRAP and 9 coverage, concentrated in `plan_run.py` (10) and `model_probe.py`
-(5), with `preflight.py`, `legs.py`, `prereqs.py`, `run_battery.py`, `bench_gpqa_diamond.py` and
-`bench_humaneval_plus.py` carrying one or two each. None were introduced by tasks 11-13; they were
-hidden, not absent. Complexity passes outright.
-
-## Tasks 14-16: the consult brief, the brief before an engine is up, the judge as the user's choice
-
-`scripts/consult.py` renders the brief: the host with its sources (section 1), the model shape
-with its source and the model types matched against `model-types.toml` (2), the engine (3), the
-fit call (4), the four use cases and five variables with consequences (5), the judge candidates
-(6), the smoke check (7) and the exact `run_battery.py` lineup with `--detach` and `--status`
-(8). Nothing is decided for the user: `--legs` and `--judge-model` are placeholders in the lineup
-until the user names them.
-
-- The three knowledge tables are read by id (`load_knowledge` / `rows_by_id` / `engine_row`), so a
-  corrected row changes the brief with no code change. A missing table or row raises
-  `MissingKnowledge` and the CLI exits 2 naming the ids that exist -- never a silent empty
-  section.
-- Task 15 is the same code path: with no endpoint, section 3 prints the chosen row's `serve` and
-  `smoke` (`--engine ID`), or lists the engines that could serve the file from what their rows say
-  about weight formats and asks the user to pick. The OS is never consulted. MLX needed no special
-  case. Section 7 becomes the setup checklist and section 8 is withheld with the reason.
-- Section 5 quotes a variable's `what_it_changes` and `decision_rule`, deliberately not its
-  `effect` rows: the effects carry measured numbers tied to specific hosts, and the brief names no
-  host, data or person.
-- Engine facts come from `scripts/lib/engine_facts.py` if it is in the tree, imported inside a
-  `try/except ImportError` so the brief still renders while that module is being built; the stub
-  tests inject a duck-typed stand-in, never the real probe.
-- Judge candidates are the endpoint's `/v1/models` list minus everything under test, fetched with
-  the same `get_json` path the battery uses (stubbed in tests with `JsonStub`). The pinned default
-  is named out loud even when the endpoint does not serve it.
-- `scripts/calibrate_judge.py` scores four answers of known quality (good / bad / truncated /
-  empty) through the real `judge.score_answer` path, one pass, serial, and prints per-answer
-  scores, the spread, and `discriminates` or `does not discriminate`. Verdict rules: spread at
-  least 3.0 AND good outscores bad; a judge error or an inverted ordering fails loudly with exit
-  1. The JSON record is the `judge_calibration` stamp. Tests inject the scoring function, so no
-  test touches the network; one subprocess test proves an unreachable judge is reported, not
-  passed.
-- Regex trap worth remembering: `iq?\d` requires a literal leading "i" (`?` binds to `q`). The
-  quant-tag pattern must be `i?q\d(?:_[a-z0-9]+)*` to match both `Q4_K_M` and `IQ3_XXS`.
-
-## The judge's reasoning switch is the endpoint's call, not the battery's
-
-Task 16 assumed `reasoning_effort: "none"` is accepted wherever a judge runs. Live against the
-pinned default (`nous-glm-5-3-flash` behind the local gateway): six calls out of six refused with a
-400 saying reasoning is mandatory and cannot be disabled, while the identical call carrying no
-`reasoning_effort` returned 200 three times out of three. Every judgement in a writing run would
-have been an error. The calibration is what caught it, and only because it scores answers whose
-quality is known by construction: a judge that scored none of them cannot come out `discriminates`.
-
-`_ask_judge` now sends the switch and, on exactly that refusal (a non-ok response whose error text
-names reasoning), asks once more without it. Any other failure is a real failure and is not retried.
-Which way it ran comes back with the score as `judge_path` (`reasoning_off`, `reasoning_on`,
-`no_call`), because a judge that reasoned and a judge that did not are not the same instrument and a
-run has to be able to say which one scored it. The reasoning channel is read only on the
-`reasoning_on` path: a suppressed call that returns empty spent its budget, and that is an error
-rather than a judgement found by reading a monologue.
-
-Re-run against the same endpoint, the calibration returned spread 7.0 and `discriminates`: good 8.0,
-bad 2.0, truncated 5.0, empty 1.0 (the floor, taken without a call). All three calls were stamped
-`reasoning_on`, so the fallback is the path every judgement in a writing run now takes.
-
-## Two corrections the live runs forced on the brief
+Two corrections came from running the brief against a live endpoint, which is the argument for
+doing that before calling it finished. Every defect below was invisible against a stub.
 
 - **A reachable engine that is not llama.cpp printed four 404s.** `openai-compatible` identified
-  itself off `/v1/models` at the local gateway and then listed the props, version, health and show
-  probes as errors. None of those is an error: they are endpoints this engine does not serve, and
-  the engine was identified without them. Once the engine is known the brief says how many probes
-  went unanswered and stops there. While it is still unknown every error is printed, because then
-  they are the reason rather than noise.
-- **`openai-compatible` had no row to read.** It is a real outcome (an OpenAI-shaped `/v1/models`
-  answered and nothing identified the software behind it) and the brief said so, but it had no
-  effect or comparability text to print. `engines.toml` now carries that row: unknown window,
-  unknown cache behaviour, a cap and a window the run could not verify, comparable to itself on that
-  endpoint and to nothing else. `proxy` keeps its old meaning: a router with a real engine behind
-  it.
+  itself from `/v1/models` and then listed the props, version, health and show probes as errors.
+  They are endpoints that engine does not serve. Once the engine is known, the brief says how many
+  probes went unanswered and stops. While it is unknown, every error prints, because then they are
+  the reason.
+- **`openai-compatible` had no row.** It is a real outcome (an OpenAI-shaped `/v1/models` answered
+  and nothing identified the software behind it). `engines.toml` now carries the row: unknown
+  window, unknown cache behavior, a cap and window the run could not verify, comparable only to
+  itself on that endpoint. `proxy` keeps its meaning: a router with a real engine behind it.
 
-Both corrections came from running the thing rather than from reading it, which is the argument for
-the brief being printed on a live endpoint before it is called finished: every defect above was
-invisible against a stub.
+## Tests and the quality gate
 
-## Inkling 2 Mini FITQ run: what failed and what it was not (2026-12-03)
+- **Endpoint guard.** The harness default endpoint is overridable with `BATTERY_DEFAULT_ENDPOINT`.
+  `tests/__init__.py` forces it to a dead port, so a leg test that forgets `--endpoint` fails
+  instantly and never calls whatever is listening on the operator's machine. One test had been
+  passing that way against a live server. The override is forced, not `setdefault`, because an
+  ambient export winning is the one case the guard exists to catch.
+- **Use `-t .`.** `unittest discover -s tests -t .` loads the tests as a package, which is what
+  makes `tests/__init__.py` run. Without it a fresh clone showed three failures that read like a
+  code regression, with nothing in the failure text about import order. The package now rebinds
+  the already-imported `scripts.lib.harness`, and `test_endpoint_guard.py` imports the package
+  first, so `-t .` is the right command but no longer the difference between green and red. A
+  setup script that ends in a red suite is worse than none.
+- **Delete before testing.** Deleting what nothing calls beats testing it. Removing the v1
+  scoring toolchain (`report_scores.py`, `validate_suite.py`, `score_writing.py`,
+  `build_scoring_corpus.py`, `lib/reporting.py` and its test) cleared 31 of 51 gate failures at once.
+  The v2 writing leg generates with `bench_writing_generate.py` and scores through `lib/judge.py`.
+- **Gate tooling.** `requirements-dev.txt` declares `radon`, `pytest` and `pytest-cov`, so the
+  repo's own venv can run both halves of the gate, sympy included. The gate runs pytest with
+  `sys.executable`. From the tool venv, every test module that imports a repo dependency skips at
+  collection, and its functions score 0% coverage.
+- **A gate can pass having checked nothing.** Two faults made `--changed` runs vacuous:
+  - `git diff --name-only HEAD` run from `scripts/` returned repo-root paths, which got prefixed a
+    second time and resolved to nothing. The gate reported `passed: true` with
+    `total_methods: 0`. The diff calls now pass `--relative`, and a run with no files to check says
+    so on stderr.
+  - Coverage matching keyed on basename. `scripts/report.py` and `scripts/lib/report.py` share one,
+    so library functions were scored against the CLI's coverage. A matcher that guesses silently
+    stops being a gate. It now prefers the longest shared tail and refuses an ambiguous basename.
+- **CRAP floor.** CRAP cannot go below the function's complexity. Passing at a threshold of 8
+  means complexity ≤ 7, so over-limit functions get split.
+- **Dead constants.** `COMPARABLE_KEYS` and `FAILED_STATUSES` were both dead in `report.py`. The
+  first is now the tuple `_leg_findings` iterates. The second was deleted: `run_battery.py` holds
+  the one in use.
 
-- **HermesAgent-20 never ran (first attempt).** TensorFold answered HTTP 403 to the Docker bridge's
-  Host header. Cause: the engine's host allow-list, not the harness. Relaunching the server with
-  `--allowed-host 172.17.0.1` fixed it; the leg then scored 15/20 with no cap hits.
+## Run lessons: Inkling 2 Mini FITQ (2026-12-03)
+
+- **HermesAgent-20 never ran on the first attempt.** The engine answered HTTP 403 to the Docker
+  bridge's Host header. The cause was the engine's host allow-list, not the harness. Relaunching
+  the server with `--allowed-host 172.17.0.1` fixed it, and the leg then scored 15/20 with no cap
+  hits.
 - **LiveCodeBench stopped at 7 of 175.** The guard fired after 6 of 7 problems hit the 114,688
-  token cap with no code. A probe of problem 3674 at temperature 0.0 and at 0.7 (top-k 20) shows
-  no finish inside 40,000 tokens, so sampling is not the cause, and Maya's run hit the cap on the
-  same problem. First reading was that this was FITQ-specific. It was not: Maya's final run had 84
-  cap hits in 175. The fix is operational (`--no-guard`), not a code change.
-- **MATH-500 scored 47.8% as run.** The prompt asks for no format and the strict grader scored the
-  format. `regrade_math500.py` gives 465/500 = 93.0%. A seeded 40-item check of the 218 last-line
-  passes matched the gold answer by value in all 40.
+  token cap with no code. A probe of problem 3674 at temperature 0.0 and at 0.7 (top-k 20) showed
+  no finish inside 40,000 tokens, so sampling was not the cause. The other model's run hit the cap
+  on the same problem, with 84 cap hits in 175 on its final run. It is not model-specific. The fix
+  is operational: `--no-guard`.
+- **MATH-500 scored 47.8% as run.** The prompt asks for no format, and the strict grader scored
+  the format. `regrade_math500.py` gives 465/500 = 93.0%. A seeded 40-item check of the 218
+  last-line passes matched the gold answer by value in all 40.
 
+## Known gaps
+
+- The `nltk_data` prerequisite check probes the interpreter that runs the planner, not the IFBench
+  verifier interpreter (`--ifbench-python`). With `NLTK_DATA` set and the benchmark venv on `PATH`,
+  the planner can still report "the nltk module is not installed". The fix is to run the probe
+  through the verifier interpreter and have the planner pass `--ifbench-python`.
