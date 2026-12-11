@@ -7,6 +7,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import subprocess
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -16,6 +17,10 @@ from scripts.lib.legs import Interpreter, Leg, interpreter_hint, resolve_interpr
 from scripts.lib.server_probe import ServerFacts
 
 NLTK_DATA_DIRS = ("NLTK_DATA",)
+# The interpreter that carries ifbench and nltk. The planner's check and the leg's
+# --ifbench-python default both read it, so the plan and the run cannot disagree.
+IFBENCH_PYTHON_ENV = "IFBENCH_PYTHON"
+NLTK_PROBE = "import importlib.util, sys\nsys.exit(0 if importlib.util.find_spec('nltk') else 3)"
 NLTK_SUBDIR = "tokenizers/punkt"
 # Ask the target interpreter, not this one, whether the leg's helpers are importable.
 IMPORT_PROBE = "import importlib, sys\nfor name in sys.argv[1:]: importlib.import_module(name)"
@@ -108,9 +113,33 @@ def _path_dependency(standard: dict, entry_id: str, want_file: bool) -> Dependen
     return Dependency(entry_id, True, str(resolved))
 
 
+def _nltk_importable(python: str) -> tuple[bool, str]:
+    """Whether `python` can import nltk, and a reason when it cannot."""
+    if python == sys.executable:
+        found = importlib.util.find_spec("nltk") is not None
+        return found, "" if found else "the nltk module is not installed"
+    if not Path(python).exists():
+        return False, f"{IFBENCH_PYTHON_ENV} {python!r} does not exist"
+    try:
+        result = subprocess.run([python, "-c", NLTK_PROBE], capture_output=True,
+                                timeout=IMPORT_TIMEOUT_S)
+    except (OSError, subprocess.SubprocessError) as exc:
+        return False, f"{python} could not be asked about nltk: {exc}"
+    if result.returncode == 0:
+        return True, ""
+    return False, f"the nltk module is not installed under {python} ({IFBENCH_PYTHON_ENV})"
+
+
 def _nltk_dependency() -> Dependency:
-    if importlib.util.find_spec("nltk") is None:
-        return Dependency("nltk_data", False, "the nltk module is not installed")
+    """The corpus check, run against the interpreter that will verify IFBench.
+
+    That is IFBENCH_PYTHON when set, and this interpreter otherwise. Asking the wrong one
+    reports "nltk is not installed" on a host whose benchmark venv has it.
+    """
+    python = os.environ.get(IFBENCH_PYTHON_ENV) or sys.executable
+    importable, reason = _nltk_importable(python)
+    if not importable:
+        return Dependency("nltk_data", False, reason)
     for env_name in NLTK_DATA_DIRS:
         root = os.environ.get(env_name)
         if root and (Path(root) / NLTK_SUBDIR).exists():

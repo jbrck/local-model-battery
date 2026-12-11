@@ -30,6 +30,7 @@ sys.path.insert(0,
 
 from scripts.lib.harness import LegArgs, Tally, add_leg_args, ask, finish  # noqa: E402,F401,E501 pylint: disable=wrong-import-position,C0413
 from scripts.lib.harness import leg_config, load_items  # noqa: E402,F401,E501 pylint: disable=wrong-import-position,C0413
+from scripts.lib.prereqs import IFBENCH_PYTHON_ENV  # noqa: E402,F401,E501 pylint: disable=wrong-import-position,C0413
 from scripts.lib.model import ChatResponse, ModelConfig  # noqa: E402,F401,E501 pylint: disable=wrong-import-position,C0413
 
 DEFAULT_DATA = "data/ifbench_prompts.json"
@@ -267,9 +268,9 @@ def run_items(items, cfg: ModelConfig, args: LegArgs,
 def parse_args(argv=None) -> IfbenchArgs:
     parser = argparse.ArgumentParser(description="IFBench instruction-following leg")
     add_leg_args(parser, default_data=DEFAULT_DATA)
-    parser.add_argument("--ifbench-python", default="",
-                        help="python interpreter with the ifbench package; "
-                             "defaults to this interpreter")
+    parser.add_argument("--ifbench-python", default=os.environ.get(IFBENCH_PYTHON_ENV, ""),
+                        help="python interpreter with the ifbench package; defaults to "
+                             f"${IFBENCH_PYTHON_ENV}, then to this interpreter")
     parser.add_argument("--nltk-data",
                         default=os.environ.get("NLTK_DATA", DEFAULT_NLTK_DATA),
                         help="NLTK corpus dir for the verifier")

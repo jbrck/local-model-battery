@@ -20,6 +20,7 @@ from scripts.bench_ifbench import (  # noqa: E402
     classify_probe_failure,
     loose_variants,
     main,
+    parse_args,
     parse_probe,
     resolve_checker,
     run_items,
@@ -338,3 +339,25 @@ class LooseVariantsTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IfbenchPythonDefaultTest(unittest.TestCase):
+    """The leg and the planner's nltk check read the same IFBENCH_PYTHON."""
+
+    def _parse(self, *extra):
+        return parse_args(["--model", "m", "--endpoint", "http://x/v1", *extra])
+
+    def test_the_environment_variable_is_the_default(self):
+        os.environ["IFBENCH_PYTHON"] = "/opt/bench/bin/python3"
+        try:
+            self.assertEqual(self._parse().ifbench_python, "/opt/bench/bin/python3")
+        finally:
+            del os.environ["IFBENCH_PYTHON"]
+
+    def test_the_flag_beats_the_environment_variable(self):
+        os.environ["IFBENCH_PYTHON"] = "/opt/bench/bin/python3"
+        try:
+            parsed = self._parse("--ifbench-python", "/other/python3")
+        finally:
+            del os.environ["IFBENCH_PYTHON"]
+        self.assertEqual(parsed.ifbench_python, "/other/python3")

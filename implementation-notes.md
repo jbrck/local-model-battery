@@ -300,10 +300,3 @@ doing that before calling it finished. Every defect below was invisible against 
 - **MATH-500 scored 47.8% as run.** The prompt asks for no format, and the strict grader scored
   the format. `regrade_math500.py` gives 465/500 = 93.0%. A seeded 40-item check of the 218
   last-line passes matched the gold answer by value in all 40.
-
-## Known gaps
-
-- The `nltk_data` prerequisite check probes the interpreter that runs the planner, not the IFBench
-  verifier interpreter (`--ifbench-python`). With `NLTK_DATA` set and the benchmark venv on `PATH`,
-  the planner can still report "the nltk module is not installed". The fix is to run the probe
-  through the verifier interpreter and have the planner pass `--ifbench-python`.

@@ -57,6 +57,10 @@
   a prose-answering model's MATH-500 before comparing it.
 
 ### Fixed
+- **IFBench `nltk_data` check asked the wrong interpreter.** It probed the planner's own
+  interpreter, so a host whose benchmark venv carried `nltk` still read "the nltk module is not
+  installed". The check now runs under `IFBENCH_PYTHON` when set, and `--ifbench-python` defaults to
+  the same variable, so the plan and the run agree on which interpreter verifies.
 - An answer sympy cannot read is wrong, not fatal. `PARSE_ERRORS` names every sympy error family
   seen on real saved answers (`SympifyError`, `TokenError`, `BasePolynomialError`, ...), and each hit
   is logged. One unreadable answer once ended a leg after 102 of 500 cases.

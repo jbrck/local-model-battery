@@ -165,6 +165,48 @@ class NltkDependencyTest(unittest.TestCase):
         self.assertIn("no punkt corpus", dependency.detail)
 
 
+class NltkInterpreterTest(unittest.TestCase):
+    """The corpus check asks the interpreter that verifies IFBench, not the planner's own."""
+
+    def _resolve(self, python, **env):
+        keep = {name: os.environ.get(name) for name in ("IFBENCH_PYTHON", "NLTK_DATA")}
+        os.environ["IFBENCH_PYTHON"] = python
+        os.environ.update(env)
+        try:
+            return resolve_dependency("nltk_data", STANDARD, host_with())
+        finally:
+            for name, value in keep.items():
+                if value is None:
+                    os.environ.pop(name, None)
+                else:
+                    os.environ[name] = value
+
+    def test_a_missing_ifbench_python_is_named(self):
+        dependency = self._resolve("/no/such/python")
+        self.assertFalse(dependency.available)
+        self.assertIn("IFBENCH_PYTHON", dependency.detail)
+        self.assertIn("does not exist", dependency.detail)
+
+    def test_an_interpreter_without_nltk_is_reported_under_its_own_name(self):
+        with tempfile.TemporaryDirectory() as folder:
+            bare = Path(folder, "python")
+            bare.write_text("#!/bin/sh\nexit 3\n")
+            bare.chmod(0o755)
+            dependency = self._resolve(str(bare))
+        self.assertFalse(dependency.available)
+        self.assertIn(str(bare), dependency.detail)
+
+    def test_an_interpreter_with_nltk_passes_to_the_corpus_check(self):
+        with tempfile.TemporaryDirectory() as folder:
+            good = Path(folder, "python")
+            good.write_text("#!/bin/sh\nexit 0\n")
+            good.chmod(0o755)
+            Path(folder, "tokenizers", "punkt").mkdir(parents=True)
+            dependency = self._resolve(str(good), NLTK_DATA=folder)
+        self.assertTrue(dependency.available)
+        self.assertTrue(dependency.detail.endswith("tokenizers/punkt"))
+
+
 class JudgeDependencyTest(unittest.TestCase):
     def test_unconfigured_judge_is_unavailable(self):
         dependency = resolve_dependency("judge_endpoint", STANDARD, host_with(), Judge())

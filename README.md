@@ -29,7 +29,7 @@ endpoint: llama.cpp, vLLM, Ollama, LiteLLM or a hosted API.
 ‡ Needs data or tooling this repo does not ship:
 
 - **IFEval, tool calling:** `tool-eval-bench`.
-- **IFBench:** the NLTK corpora.
+- **IFBench:** the NLTK corpora. Set `IFBENCH_PYTHON` to the interpreter that carries `ifbench` and `nltk` when it is not the repo venv. The planner check and the leg both read it.
 - **LiveCodeBench:** its own checkout and the release_v6 lite jsonl.
 - **HermesAgent-20:** Docker and a pinned agent CLI.
 

@@ -314,8 +314,8 @@ Judge quality on this stack, on the XP-001 task with a deliberately bad and a de
   the dependencies — reports `not run` with the reason in the block. Nothing ran, so the model must
   not wear it. The manifest prints `reason` for those legs, so put the cause there, not only in the
   leg's log.
-- **Never kill a running leg because of a remark.** "That looks slow" is not a stop command. If JB
-  wants it stopped he will say so; ask when unsure.
+- **Never kill a running leg because of a remark.** "That looks slow" is not a stop command. If the
+  operator wants it stopped they will say so; ask when unsure.
 - **HermesAgent-20 gets a 403 from an engine that checks the Host header.** The pack runs in
   Docker and reaches the host at the bridge address (`172.17.0.1`). TensorFold refuses any Host it
   was not told about, so the leg cannot reach the model and records `not run`. Serve with
